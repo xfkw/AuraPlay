@@ -72,8 +72,15 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import com.example.R
 import com.example.data.local.CustomAudioSourceEntity
+import com.example.data.local.InstalledPluginEntity
 import com.example.data.local.MediaType
 import com.example.data.local.NetworkProtocol
 import com.example.data.local.NetworkServerEntity
@@ -83,6 +90,7 @@ import com.example.data.network.ThirdPartyTrack
 import com.example.ui.components.MediaArtwork
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.CinemaAmber
+import com.example.ui.theme.CinemaViolet
 import com.example.ui.theme.LuminousCyan
 import com.example.ui.viewmodel.NetworkBrowserState
 import com.example.ui.viewmodel.ThirdPartyBrowserState
@@ -106,6 +114,8 @@ fun NetworkScreen(
     browserState: NetworkBrowserState,
     customSources: List<CustomAudioSourceEntity>,
     thirdPartyState: ThirdPartyBrowserState,
+    installedPlugins: List<InstalledPluginEntity>,
+    isImportingPlugin: Boolean,
     onOpenServer: (NetworkServerEntity) -> Unit,
     onNavigateUp: () -> Boolean,
     onOpenDirectory: (RemoteEntry) -> Unit,
@@ -149,17 +159,24 @@ fun NetworkScreen(
         endpointUrl: String,
         headerName: String,
         headerValue: String,
-        keepExistingHeaderIfBlank: Boolean
+        keepExistingHeaderIfBlank: Boolean,
+        playUrlTemplate: String,
+        lyricUrlTemplate: String
     ) -> Unit,
     onDeleteCustomSource: (CustomAudioSourceEntity) -> Unit,
+    onImportPluginUrl: (String) -> Unit,
+    onImportPluginFile: () -> Unit,
+    onTogglePlugin: (String, Boolean) -> Unit,
+    onDeletePlugin: (InstalledPluginEntity) -> Unit,
     contentBottomPadding: Dp,
     modifier: Modifier = Modifier
 ) {
-    var activeSegment by remember { mutableIntStateOf(0) } // 0 = WebDAV/SMB, 1 = 第三方音源
+    var activeSegment by remember { mutableIntStateOf(0) } // 0 = 第三方音源, 1 = 插件协议, 2 = WebDAV/SMB
     var showServerEditor by remember { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf<NetworkServerEntity?>(null) }
     var showSourceEditor by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<CustomAudioSourceEntity?>(null) }
+    var pluginUrlInput by remember { mutableStateOf("") }
 
     val activeServer = browserState.activeServer
     if (activeServer != null) {
@@ -214,42 +231,48 @@ fun NetworkScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (activeSegment == 0) stringResource(R.string.network_title) else "第三方音源",
+                        text = when (activeSegment) {
+                            0 -> "音源与在线电台"
+                            1 -> "LX / MoeKoe 插件协议"
+                            else -> stringResource(R.string.network_title)
+                        },
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = if (activeSegment == 0) {
-                            stringResource(R.string.network_subtitle)
-                        } else {
-                            "接入自定义 JSON 音源接口、M3U 歌单与在线电台"
+                        text = when (activeSegment) {
+                            0 -> "内置免费公开电台源，支持自定义 JSON / M3U / LX 接口"
+                            1 -> "支持声明式 LX JSON 与 MoeKoe manifest.json / .zip 插件清单"
+                            else -> stringResource(R.string.network_subtitle)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                FilledTonalButton(
-                    onClick = {
-                        if (activeSegment == 0) {
-                            editingServer = null
-                            onClearTestMessage()
-                            showServerEditor = true
-                        } else {
-                            editingSource = null
-                            showSourceEditor = true
-                        }
-                    },
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag(if (activeSegment == 0) "add_network_server_btn" else "add_third_party_source_btn")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("添加")
+                if (activeSegment != 1) {
+                    FilledTonalButton(
+                        onClick = {
+                            if (activeSegment == 2) {
+                                editingServer = null
+                                onClearTestMessage()
+                                showServerEditor = true
+                            } else {
+                                editingSource = null
+                                showSourceEditor = true
+                            }
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag(if (activeSegment == 2) "add_network_server_btn" else "add_third_party_source_btn")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("添加")
+                    }
                 }
             }
         }
 
-        // Apple-style Segmented Switcher
+        // Apple-style 3-Tab Segmented Switcher
         item(key = "network_segment_switcher") {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -264,88 +287,94 @@ fun NetworkScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     SegmentTabButton(
-                        label = "WebDAV / SMB",
+                        label = "音源 (${customSources.size})",
                         selected = activeSegment == 0,
                         onClick = { activeSegment = 0 },
-                        tag = "segment_nas_tab",
+                        tag = "segment_third_party_tab",
                         modifier = Modifier.weight(1f)
                     )
                     SegmentTabButton(
-                        label = "第三方音源 (${customSources.size})",
+                        label = "插件 (${installedPlugins.size})",
                         selected = activeSegment == 1,
                         onClick = { activeSegment = 1 },
-                        tag = "segment_third_party_tab",
+                        tag = "segment_plugins_tab",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentTabButton(
+                        label = "NAS (${servers.size})",
+                        selected = activeSegment == 2,
+                        onClick = { activeSegment = 2 },
+                        tag = "segment_nas_tab",
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
 
-        if (activeSegment == 0) {
-            if (servers.isEmpty()) {
-                item(key = "network_empty") {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+        when (activeSegment) {
+            0 -> {
+                if (customSources.isEmpty()) {
+                    item(key = "third_party_empty") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
-                                Icon(Icons.Rounded.Dns, contentDescription = null, tint = CinemaAmber, modifier = Modifier.size(38.dp))
-                            }
-                            Text(
-                                text = stringResource(R.string.network_empty_title),
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                text = stringResource(R.string.network_empty_desc),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Button(
-                                onClick = {
-                                    editingServer = null
-                                    onClearTestMessage()
-                                    showServerEditor = true
-                                },
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("empty_add_server_btn")
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_add_server))
+                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+                                    Icon(Icons.Rounded.Radio, contentDescription = null, tint = LuminousCyan, modifier = Modifier.size(38.dp))
+                                }
+                                Text(
+                                    text = "接入你的第三方音源",
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                Text(
+                                    text = "支持内置公开电台、自定义 JSON 曲库接口（{query}）、M3U 歌单与 LX / MoeKoe 声明式协议。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Button(
+                                    onClick = {
+                                        editingSource = null
+                                        showSourceEditor = true
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("empty_add_source_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("添加第三方音源")
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                items(servers, key = { it.id }) { server ->
-                    ServerCard(
-                        server = server,
-                        onClick = { onOpenServer(server) },
-                        onEdit = {
-                            editingServer = server
-                            onClearTestMessage()
-                            showServerEditor = true
-                        },
-                        onDelete = { onDeleteServer(server) }
-                    )
+                } else {
+                    items(customSources, key = { "src_${it.id}" }) { source ->
+                        CustomSourceCard(
+                            source = source,
+                            onClick = { onOpenCustomSource(source) },
+                            onEdit = {
+                                editingSource = source
+                                showSourceEditor = true
+                            },
+                            onDelete = { onDeleteCustomSource(source) }
+                        )
+                    }
                 }
             }
-        } else {
-            if (customSources.isEmpty()) {
-                item(key = "third_party_empty") {
+            1 -> {
+                item(key = "plugin_import_panel") {
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -353,54 +382,165 @@ fun NetworkScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
-                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = LuminousCyan, modifier = Modifier.size(38.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Extension, contentDescription = null, tint = CinemaViolet)
+                                Text("导入声明式插件清单", style = MaterialTheme.typography.titleMedium)
                             }
                             Text(
-                                text = "接入你的第三方音源",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                text = "支持自定义 JSON 曲库/搜索接口（URL 中可用 {query} 占位搜索词）、M3U / M3U8 歌单链接或在线电台直链，支持带封面与 LRC 歌词同步。",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "支持导入 MoeKoe manifest.json / .zip 插件包及 LX 声明式 JSON 音源清单（通过安全声明式端点注册音源，不执行远程 JS 或桌面二进制脚本）。",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Button(
-                                onClick = {
-                                    editingSource = null
-                                    showSourceEditor = true
-                                },
+                            OutlinedTextField(
+                                value = pluginUrlInput,
+                                onValueChange = { pluginUrlInput = it },
+                                singleLine = true,
+                                label = { Text("清单链接（https://.../manifest.json）") },
+                                leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("empty_add_source_btn")
+                                    .testTag("plugin_url_input")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("添加第三方音源")
+                                Button(
+                                    onClick = {
+                                        onImportPluginUrl(pluginUrlInput)
+                                        pluginUrlInput = ""
+                                    },
+                                    enabled = !isImportingPlugin && pluginUrlInput.trim().startsWith("http", ignoreCase = true),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("import_plugin_url_btn")
+                                ) {
+                                    if (isImportingPlugin) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Text("从链接导入")
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onImportPluginFile,
+                                    enabled = !isImportingPlugin,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("import_plugin_file_btn")
+                                ) {
+                                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("导入 .json/.zip")
+                                }
                             }
                         }
                     }
                 }
-            } else {
-                items(customSources, key = { "src_${it.id}" }) { source ->
-                    CustomSourceCard(
-                        source = source,
-                        onClick = { onOpenCustomSource(source) },
-                        onEdit = {
-                            editingSource = source
-                            showSourceEditor = true
-                        },
-                        onDelete = { onDeleteCustomSource(source) }
-                    )
+
+                if (installedPlugins.isEmpty()) {
+                    item(key = "plugin_empty_hint") {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("尚未安装自定义清单插件", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "支持的 JSON 清单字段示例：\n• MoeKoe: plugin_id, name, version, audio_sources[{name, searchUrl, playUrlTemplate, lyricUrlTemplate}]\n• LX 声明式: name, version, sources[{name, searchUrl, urlTemplate, lyricUrlTemplate}]",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(installedPlugins, key = { "plugin_${it.pluginId}" }) { plugin ->
+                        InstalledPluginCard(
+                            plugin = plugin,
+                            onToggle = { enabled -> onTogglePlugin(plugin.pluginId, enabled) },
+                            onDelete = { onDeletePlugin(plugin) }
+                        )
+                    }
+                }
+            }
+            else -> {
+                if (servers.isEmpty()) {
+                    item(key = "network_empty") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+                                    Icon(Icons.Rounded.Dns, contentDescription = null, tint = CinemaAmber, modifier = Modifier.size(38.dp))
+                                }
+                                Text(
+                                    text = stringResource(R.string.network_empty_title),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                Text(
+                                    text = stringResource(R.string.network_empty_desc),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Button(
+                                    onClick = {
+                                        editingServer = null
+                                        onClearTestMessage()
+                                        showServerEditor = true
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("empty_add_server_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.action_add_server))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(servers, key = { it.id }) { server ->
+                        ServerCard(
+                            server = server,
+                            onClick = { onOpenServer(server) },
+                            onEdit = {
+                                editingServer = server
+                                onClearTestMessage()
+                                showServerEditor = true
+                            },
+                            onDelete = { onDeleteServer(server) }
+                        )
+                    }
                 }
             }
         }
@@ -436,7 +576,7 @@ fun NetworkScreen(
         ThirdPartySourceEditorSheet(
             existing = editingSource,
             onDismiss = { showSourceEditor = false },
-            onSave = { name, type, url, headerName, headerValue ->
+            onSave = { name, type, url, headerName, headerValue, playUrlTemplate, lyricUrlTemplate ->
                 onSaveCustomSource(
                     editingSource?.id ?: 0L,
                     name,
@@ -444,11 +584,80 @@ fun NetworkScreen(
                     url,
                     headerName,
                     headerValue,
-                    editingSource != null
+                    editingSource != null,
+                    playUrlTemplate,
+                    lyricUrlTemplate
                 )
                 showSourceEditor = false
             }
         )
+    }
+}
+
+@Composable
+private fun InstalledPluginCard(
+    plugin: InstalledPluginEntity,
+    onToggle: (Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, CinemaViolet.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("installed_plugin_${plugin.pluginId}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CinemaViolet.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Extension, contentDescription = null, tint = CinemaViolet)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${plugin.name} v${plugin.version}",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${plugin.protocolType} • 已注册 ${plugin.registeredSourceCount} 个音源",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (plugin.description.isNotBlank()) {
+                    Text(
+                        text = plugin.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Switch(
+                checked = plugin.isEnabled,
+                onCheckedChange = onToggle
+            )
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Rounded.DeleteOutline,
+                    contentDescription = "卸载插件",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
@@ -493,11 +702,15 @@ private fun CustomSourceCard(
         ThirdPartySourceType.JSON_API -> MaterialTheme.colorScheme.primary
         ThirdPartySourceType.M3U_PLAYLIST -> LuminousCyan
         ThirdPartySourceType.DIRECT_STREAM -> CinemaAmber
+        ThirdPartySourceType.LX_MANIFEST -> CinemaViolet
+        ThirdPartySourceType.MOEKOE_PLUGIN -> LuminousCyan
     }
     val icon = when (source.sourceType) {
         ThirdPartySourceType.JSON_API -> Icons.Rounded.Podcasts
         ThirdPartySourceType.M3U_PLAYLIST -> Icons.Rounded.MusicNote
         ThirdPartySourceType.DIRECT_STREAM -> Icons.Rounded.Radio
+        ThirdPartySourceType.LX_MANIFEST -> Icons.Rounded.Extension
+        ThirdPartySourceType.MOEKOE_PLUGIN -> Icons.Rounded.Extension
     }
 
     Surface(
@@ -529,7 +742,7 @@ private fun CustomSourceCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = source.name,
@@ -538,6 +751,19 @@ private fun CustomSourceCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (source.isBuiltIn) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = LuminousCyan.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "内置",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LuminousCyan,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = accent.copy(alpha = 0.16f)
@@ -788,12 +1014,16 @@ private fun ThirdPartySourceEditorSheet(
         sourceType: ThirdPartySourceType,
         endpointUrl: String,
         headerName: String,
-        headerValue: String
+        headerValue: String,
+        playUrlTemplate: String,
+        lyricUrlTemplate: String
     ) -> Unit
 ) {
     var sourceType by remember(existing) { mutableStateOf(existing?.sourceType ?: ThirdPartySourceType.JSON_API) }
     var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
     var endpointUrl by remember(existing) { mutableStateOf(existing?.endpointUrl.orEmpty()) }
+    var playUrlTemplate by remember(existing) { mutableStateOf(existing?.playUrlTemplate.orEmpty()) }
+    var lyricUrlTemplate by remember(existing) { mutableStateOf(existing?.lyricUrlTemplate.orEmpty()) }
     var headerName by remember(existing) { mutableStateOf(existing?.headerName.orEmpty()) }
     var headerValue by remember(existing) { mutableStateOf("") }
     var secretVisible by remember { mutableStateOf(false) }
@@ -819,11 +1049,11 @@ private fun ThirdPartySourceEditorSheet(
                 style = MaterialTheme.typography.titleLarge
             )
 
-            Row(
+            LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                ThirdPartySourceType.entries.forEach { t ->
+                items(ThirdPartySourceType.entries) { t ->
                     FilterChip(
                         selected = sourceType == t,
                         onClick = { sourceType = t },
@@ -850,6 +1080,8 @@ private fun ThirdPartySourceEditorSheet(
                             ThirdPartySourceType.JSON_API -> "JSON 接口地址（支持 {query} 搜索占位符）"
                             ThirdPartySourceType.M3U_PLAYLIST -> "M3U / M3U8 歌单链接"
                             ThirdPartySourceType.DIRECT_STREAM -> "音频流 / 电台直链（https://…）"
+                            ThirdPartySourceType.LX_MANIFEST -> "LX 搜索/列表接口（支持 {query}）"
+                            ThirdPartySourceType.MOEKOE_PLUGIN -> "MoeKoe 音源接口（支持 {query}）"
                         }
                     )
                 },
@@ -857,6 +1089,23 @@ private fun ThirdPartySourceEditorSheet(
                     .fillMaxWidth()
                     .testTag("third_party_url_input")
             )
+
+            if (sourceType == ThirdPartySourceType.LX_MANIFEST || sourceType == ThirdPartySourceType.MOEKOE_PLUGIN) {
+                OutlinedTextField(
+                    value = playUrlTemplate,
+                    onValueChange = { playUrlTemplate = it },
+                    singleLine = true,
+                    label = { Text("播放链接解析模板（可选，支持 {id} / {quality}）") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = lyricUrlTemplate,
+                    onValueChange = { lyricUrlTemplate = it },
+                    singleLine = true,
+                    label = { Text("歌词解析模板（可选，支持 {id}）") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             if (sourceType != ThirdPartySourceType.DIRECT_STREAM) {
                 OutlinedTextField(
@@ -889,7 +1138,17 @@ private fun ThirdPartySourceEditorSheet(
             }
 
             Button(
-                onClick = { onSave(name, sourceType, endpointUrl, headerName, headerValue) },
+                onClick = {
+                    onSave(
+                        name,
+                        sourceType,
+                        endpointUrl,
+                        headerName,
+                        headerValue,
+                        playUrlTemplate,
+                        lyricUrlTemplate
+                    )
+                },
                 enabled = validUrl,
                 modifier = Modifier
                     .fillMaxWidth()

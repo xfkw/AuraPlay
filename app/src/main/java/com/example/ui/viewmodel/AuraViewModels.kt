@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -198,13 +199,34 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         if (startupScanDone || _isScanning.value) return
         startupScanDone = true
         viewModelScope.launch {
+            if (preferences.hasCompletedInitialScan()) return@launch
             _isScanning.value = true
             _scannedCount.value = 0
             runCatching {
                 val count = repository.autoScanOnStartup()
                 _scannedCount.value = count
+                preferences.setInitialScanCompleted(true)
             }
             _isScanning.value = false
+        }
+    }
+
+    fun manualScanLocalMedia() {
+        if (_isScanning.value) return
+        viewModelScope.launch {
+            _isScanning.value = true
+            _scannedCount.value = 0
+            val count = runCatching {
+                val found = repository.autoScanOnStartup()
+                preferences.setInitialScanCompleted(true)
+                found
+            }.getOrDefault(0)
+            _scannedCount.value = count
+            _isScanning.value = false
+            _events.tryEmit(
+                if (count > 0) "扫描完成，共索引 $count 个本地媒体文件"
+                else "未发现新的可访问本地媒体，可点击「导入文件夹」授权音乐/视频目录"
+            )
         }
     }
 
@@ -679,8 +701,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val q = _uiState.value.queue
         if (index !in q.indices) return
         persistCurrentPositionNow()
-        p.seekToDefaultPosition(index)
-        p.play()
+        val target = q[index]
+        _uiState.update {
+            it.copy(
+                currentIndex = index,
+                currentMedia = target,
+                positionMs = 0L,
+                durationMs = target.durationMs,
+                videoWidth = if (target.width > 0) target.width else it.videoWidth,
+                videoHeight = if (target.height > 0) target.height else it.videoHeight,
+                errorMessage = null
+            )
+        }
+        if (p.mediaItemCount > index) {
+            p.seekTo(index, 0L)
+            if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) {
+                p.prepare()
+            }
+            p.play()
+        } else {
+            playQueue(q, index, openPlayerScreen = false, resumeFromSavedPosition = false)
+        }
     }
 
     fun togglePlayPause() {
@@ -701,27 +742,40 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun skipNext() {
         val p = _player.value ?: return
-        persistCurrentPositionNow()
-        if (p.hasNextMediaItem()) {
-            p.seekToNextMediaItem()
+        val q = _uiState.value.queue
+        if (q.isEmpty()) return
+        if (q.size == 1) {
+            p.seekTo(0L)
             p.play()
-        } else if (p.mediaItemCount > 0) {
-            p.seekToDefaultPosition(0)
-            p.play()
+            return
         }
+        val currentIdx = _uiState.value.currentIndex.coerceIn(0, q.lastIndex)
+        val nextIdx = if (p.shuffleModeEnabled && p.nextMediaItemIndex != C.INDEX_UNSET && p.nextMediaItemIndex in q.indices) {
+            p.nextMediaItemIndex
+        } else {
+            (currentIdx + 1) % q.size
+        }
+        playQueueIndex(nextIdx)
     }
 
     fun skipPrevious() {
         val p = _player.value ?: return
-        persistCurrentPositionNow()
-        if (p.currentPosition > 4_000L) {
+        val q = _uiState.value.queue
+        if (q.isEmpty()) return
+        if (q.size == 1) {
             p.seekTo(0L)
-        } else if (p.hasPreviousMediaItem()) {
-            p.seekToPreviousMediaItem()
             p.play()
-        } else {
-            p.seekTo(0L)
+            return
         }
+        val currentIdx = _uiState.value.currentIndex.coerceIn(0, q.lastIndex)
+        val prevIdx = if (p.shuffleModeEnabled && p.previousMediaItemIndex != C.INDEX_UNSET && p.previousMediaItemIndex in q.indices) {
+            p.previousMediaItemIndex
+        } else if (currentIdx > 0) {
+            currentIdx - 1
+        } else {
+            q.lastIndex
+        }
+        playQueueIndex(prevIdx)
     }
 
     fun seekTo(positionMs: Long) {

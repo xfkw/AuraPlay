@@ -176,8 +176,11 @@ interface MediaDao {
     suspend fun deleteNetworkServer(id: Long)
 
     // Third-party custom audio sources
-    @Query("SELECT * FROM custom_audio_sources ORDER BY createdAt DESC")
+    @Query("SELECT * FROM custom_audio_sources ORDER BY isBuiltIn DESC, createdAt DESC")
     fun observeCustomAudioSources(): Flow<List<CustomAudioSourceEntity>>
+
+    @Query("SELECT COUNT(*) FROM custom_audio_sources")
+    suspend fun countCustomAudioSources(): Int
 
     @Query("SELECT * FROM custom_audio_sources WHERE id = :id LIMIT 1")
     suspend fun getCustomAudioSourceById(id: Long): CustomAudioSourceEntity?
@@ -187,4 +190,17 @@ interface MediaDao {
 
     @Query("DELETE FROM custom_audio_sources WHERE id = :id")
     suspend fun deleteCustomAudioSource(id: Long)
+
+    // Installed declarative plugins (LX-style & MoeKoe manifest.json)
+    @Query("SELECT * FROM installed_plugins ORDER BY installedAt DESC")
+    fun observeInstalledPlugins(): Flow<List<InstalledPluginEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertInstalledPlugin(plugin: InstalledPluginEntity)
+
+    @Query("UPDATE installed_plugins SET isEnabled = :enabled WHERE pluginId = :pluginId")
+    suspend fun setPluginEnabled(pluginId: String, enabled: Boolean)
+
+    @Query("DELETE FROM installed_plugins WHERE pluginId = :pluginId")
+    suspend fun deleteInstalledPlugin(pluginId: String)
 }

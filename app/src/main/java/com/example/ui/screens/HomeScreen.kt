@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -77,6 +80,9 @@ fun HomeScreen(
     onImportFolder: () -> Unit,
     onImportMusic: () -> Unit,
     onImportVideo: () -> Unit,
+    onManualScan: () -> Unit,
+    onOpenAiAssistant: () -> Unit,
+    onOpenCloudAccount: () -> Unit,
     onOpenFoldersSheet: () -> Unit,
     onOpenEqualizerSheet: () -> Unit,
     onOpenThemePicker: () -> Unit,
@@ -153,6 +159,28 @@ fun HomeScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
+                        onClick = onOpenAiAssistant,
+                        modifier = Modifier.testTag("home_ai_assistant_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Gemini AI 音乐助手",
+                            tint = CinemaAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenCloudAccount,
+                        modifier = Modifier.testTag("home_cloud_account_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDone,
+                            contentDescription = "云端同步与账号",
+                            tint = LuminousCyan,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    IconButton(
                         onClick = onOpenCarModePreview,
                         modifier = Modifier.testTag("home_car_mode_button")
                     ) {
@@ -182,14 +210,14 @@ fun HomeScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = stringResource(R.string.home_quick_import),
                                         tint = primaryAccent,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
@@ -198,6 +226,14 @@ fun HomeScreen(
                             expanded = importMenuExpanded,
                             onDismissRequest = { importMenuExpanded = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("手动扫描本地媒体") },
+                                leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                                onClick = {
+                                    importMenuExpanded = false
+                                    onManualScan()
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.action_import_folder)) },
                                 leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
@@ -326,14 +362,14 @@ fun HomeScreen(
                                 .testTag("quick_equalizer_tile")
                         )
                         QuickActionTile(
-                            title = stringResource(R.string.action_import_folder),
-                            subtitle = "增量扫描本地",
-                            icon = Icons.Rounded.CreateNewFolder,
+                            title = "手动扫描本地",
+                            subtitle = if (libraryState.isScanning) "正在扫描中…" else "点击刷新曲库",
+                            icon = Icons.Rounded.Refresh,
                             accent = LuminousCyan,
-                            onClick = onImportFolder,
+                            onClick = onManualScan,
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("quick_import_tile")
+                                .testTag("quick_manual_scan_tile")
                         )
                     }
                 }

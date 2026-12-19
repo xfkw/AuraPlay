@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
@@ -57,6 +58,7 @@ fun VideoLibraryScreen(
     onFolderFilterChange: (String?) -> Unit,
     onImportVideo: () -> Unit,
     onImportFolder: () -> Unit,
+    onManualScan: () -> Unit,
     onPlayQueue: (List<MediaItemEntity>, Int) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
     onAddToPlaylist: (MediaItemEntity) -> Unit,
@@ -104,7 +106,17 @@ fun VideoLibraryScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = onManualScan,
+                        modifier = Modifier.testTag("video_manual_scan_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "手动扫描本地视频",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(
                         onClick = onImportFolder,
                         modifier = Modifier.testTag("video_import_folder_btn")

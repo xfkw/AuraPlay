@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
@@ -69,6 +70,7 @@ fun MusicLibraryScreen(
     onFilterChange: (MusicFilterTab) -> Unit,
     onImportMusic: () -> Unit,
     onImportFolder: () -> Unit,
+    onManualScan: () -> Unit,
     onPlayQueue: (List<MediaItemEntity>, Int) -> Unit,
     onShufflePlay: (List<MediaItemEntity>) -> Unit,
     onToggleFavorite: (MediaItemEntity) -> Unit,
@@ -128,7 +130,17 @@ fun MusicLibraryScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = onManualScan,
+                        modifier = Modifier.testTag("music_manual_scan_btn")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "手动扫描本地音乐",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(
                         onClick = onImportFolder,
                         modifier = Modifier.testTag("music_import_folder_btn")

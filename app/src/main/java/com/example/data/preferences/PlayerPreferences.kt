@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.playerDataStore: DataStore<Preferences> by preferencesDataStore(name = "auraplay_prefs")
@@ -73,6 +74,8 @@ class PlayerPreferences(private val context: Context) {
         val SHUFFLE = booleanPreferencesKey("shuffle")
         val VIDEO_ASPECT = stringPreferencesKey("video_aspect")
         val SHOW_VISUALIZER = booleanPreferencesKey("show_visualizer")
+        val HAS_COMPLETED_INITIAL_SCAN = booleanPreferencesKey("has_completed_initial_scan")
+        val HAS_SEEDED_BUILTIN_SOURCES = booleanPreferencesKey("has_seeded_builtin_sources")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.playerDataStore.data.map { prefs ->
@@ -150,5 +153,19 @@ class PlayerPreferences(private val context: Context) {
 
     suspend fun setShowVisualizer(show: Boolean) {
         context.playerDataStore.edit { it[Keys.SHOW_VISUALIZER] = show }
+    }
+
+    suspend fun hasCompletedInitialScan(): Boolean =
+        context.playerDataStore.data.first()[Keys.HAS_COMPLETED_INITIAL_SCAN] ?: false
+
+    suspend fun setInitialScanCompleted(completed: Boolean) {
+        context.playerDataStore.edit { it[Keys.HAS_COMPLETED_INITIAL_SCAN] = completed }
+    }
+
+    suspend fun hasSeededBuiltinSources(): Boolean =
+        context.playerDataStore.data.first()[Keys.HAS_SEEDED_BUILTIN_SOURCES] ?: false
+
+    suspend fun setBuiltinSourcesSeeded(seeded: Boolean) {
+        context.playerDataStore.edit { it[Keys.HAS_SEEDED_BUILTIN_SOURCES] = seeded }
     }
 }

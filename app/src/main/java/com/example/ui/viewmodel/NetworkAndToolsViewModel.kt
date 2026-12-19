@@ -9,7 +9,9 @@ import com.example.AuraPlayApplication
 import com.example.audio.AudioProcessingEngine
 import com.example.audio.ProcessedAudioResult
 import com.example.audio.RingtoneTarget
+import android.provider.OpenableColumns
 import com.example.data.local.CustomAudioSourceEntity
+import com.example.data.local.InstalledPluginEntity
 import com.example.data.local.MediaItemEntity
 import com.example.data.local.MediaType
 import com.example.data.local.NetworkProtocol
@@ -17,8 +19,10 @@ import com.example.data.local.NetworkServerEntity
 import com.example.data.local.ThirdPartySourceType
 import com.example.data.network.RemoteEntry
 import com.example.data.network.ThirdPartyTrack
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -86,6 +90,15 @@ class NetworkAndToolsViewModel(application: Application) : AndroidViewModel(appl
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = emptyList()
     )
+
+    val installedPlugins: StateFlow<List<InstalledPluginEntity>> = networkRepository.installedPlugins.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    private val _isImportingPlugin = MutableStateFlow(false)
+    val isImportingPlugin: StateFlow<Boolean> = _isImportingPlugin.asStateFlow()
 
     private val _browserState = MutableStateFlow(NetworkBrowserState())
     val browserState: StateFlow<NetworkBrowserState> = _browserState.asStateFlow()
@@ -312,14 +325,49 @@ class NetworkAndToolsViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun buildThirdPartyQueue(clickedTrack: ThirdPartyTrack): Pair<List<MediaItemEntity>, Int>? {
+    fun seedBuiltInSourcesIfNeeded() {
+        viewModelScope.launch {
+            runCatching {
+                networkRepository.seedBuiltInAudioSourcesIfNeeded(app.playerPreferences)
+            }
+        }
+    }
+
+    fun resolveAndBuildThirdPartyQueue(
+        clickedTrack: ThirdPartyTrack,
+        onReady: (List<MediaItemEntity>, Int) -> Unit
+    ) {
         val st = _thirdPartyState.value
-        val source = st.activeSource ?: return null
+        val source = st.activeSource ?: return
         val sameType = st.tracks.filter { it.mediaType == clickedTrack.mediaType }
-        if (sameType.isEmpty()) return null
-        val entities = sameType.map { networkRepository.toPlayableMediaEntity(source.name, it) }
+        if (sameType.isEmpty()) return
         val startIndex = sameType.indexOfFirst { it.id == clickedTrack.id }.coerceAtLeast(0)
-        return entities to startIndex
+
+        val needsResolution = clickedTrack.streamUrl.isBlank() ||
+            source.playUrlTemplate.isNotBlank() ||
+            (source.lyricUrlTemplate.isNotBlank() && clickedTrack.lyricsText.isNullOrBlank())
+
+        if (!needsResolution) {
+            val entities = sameType.map { networkRepository.toPlayableMediaEntity(source.name, it) }
+            onReady(entities, startIndex)
+            return
+        }
+
+        viewModelScope.launch {
+            runCatching {
+                networkRepository.resolveThirdPartyTrack(source, clickedTrack)
+            }.onSuccess { resolved ->
+                if (resolved.streamUrl.isBlank()) {
+                    _events.tryEmit("未能解析到该曲目的有效播放流地址")
+                    return@onSuccess
+                }
+                val updatedTracks = sameType.map { if (it.id == resolved.id) resolved else it }
+                val entities = updatedTracks.map { networkRepository.toPlayableMediaEntity(source.name, it) }
+                onReady(entities, startIndex)
+            }.onFailure { err ->
+                _events.tryEmit("播放地址解析失败：${err.message ?: "请检查音源模板"}")
+            }
+        }
     }
 
     fun saveCustomSource(
@@ -329,7 +377,9 @@ class NetworkAndToolsViewModel(application: Application) : AndroidViewModel(appl
         endpointUrl: String,
         headerName: String,
         headerValue: String,
-        keepExistingHeaderIfBlank: Boolean = false
+        keepExistingHeaderIfBlank: Boolean = false,
+        playUrlTemplate: String = "",
+        lyricUrlTemplate: String = ""
     ) {
         viewModelScope.launch {
             networkRepository.saveCustomAudioSource(
@@ -339,7 +389,9 @@ class NetworkAndToolsViewModel(application: Application) : AndroidViewModel(appl
                 endpointUrl = endpointUrl,
                 headerName = headerName,
                 plainHeaderValue = headerValue,
-                keepExistingHeaderIfBlank = keepExistingHeaderIfBlank
+                keepExistingHeaderIfBlank = keepExistingHeaderIfBlank,
+                playUrlTemplate = playUrlTemplate,
+                lyricUrlTemplate = lyricUrlTemplate
             )
             _events.tryEmit("已保存音源「${name.ifBlank { endpointUrl }}」")
         }
@@ -352,6 +404,93 @@ class NetworkAndToolsViewModel(application: Application) : AndroidViewModel(appl
                 closeCustomSource()
             }
             _events.tryEmit("已移除音源「${source.name}」")
+        }
+    }
+
+    // ---------------- Declarative Plugins (LX / MoeKoe Manifests) ----------------
+
+    fun importPluginFromUrl(url: String) {
+        val clean = url.trim()
+        if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
+            _events.tryEmit("请输入有效的 http:// 或 https:// 清单链接")
+            return
+        }
+        viewModelScope.launch {
+            _isImportingPlugin.value = true
+            runCatching {
+                networkRepository.importPluginFromUrl(clean)
+            }.onSuccess { parsed ->
+                val plugin = parsed.plugin
+                _events.tryEmit("已导入插件「${plugin.name}」并注册 ${plugin.registeredSourceCount} 个音源")
+            }.onFailure { err ->
+                _events.tryEmit(err.message ?: "插件清单导入失败")
+            }
+            _isImportingPlugin.value = false
+        }
+    }
+
+    fun importPluginFromUri(uri: Uri) {
+        viewModelScope.launch {
+            _isImportingPlugin.value = true
+            val readResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    val cr = app.contentResolver
+                    var displayName = uri.lastPathSegment ?: "manifest.json"
+                    cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) {
+                                displayName = cursor.getString(idx) ?: displayName
+                            }
+                        }
+                    }
+                    val bytes = cr.openInputStream(uri)?.use { stream ->
+                        val buffer = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val n = stream.read(chunk)
+                            if (n <= 0) break
+                            total += n
+                            if (total > 2 * 1024 * 1024) {
+                                throw IllegalArgumentException("插件清单包超过 2MB 限制")
+                            }
+                            buffer.write(chunk, 0, n)
+                        }
+                        buffer.toByteArray()
+                    } ?: throw IllegalArgumentException("无法读取所选插件文件")
+                    displayName to bytes
+                }
+            }
+            readResult.fold(
+                onSuccess = { (fileName, bytes) ->
+                    runCatching {
+                        networkRepository.importPluginFromBytes(fileName, bytes)
+                    }.onSuccess { parsed ->
+                        val plugin = parsed.plugin
+                        _events.tryEmit("已导入插件「${plugin.name}」并注册 ${plugin.registeredSourceCount} 个音源")
+                    }.onFailure { err ->
+                        _events.tryEmit(err.message ?: "插件清单解析失败")
+                    }
+                },
+                onFailure = { err ->
+                    _events.tryEmit(err.message ?: "读取插件文件失败")
+                }
+            )
+            _isImportingPlugin.value = false
+        }
+    }
+
+    fun setPluginEnabled(pluginId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            networkRepository.setPluginEnabled(pluginId, enabled)
+        }
+    }
+
+    fun deletePlugin(plugin: InstalledPluginEntity) {
+        viewModelScope.launch {
+            networkRepository.deleteInstalledPlugin(plugin.pluginId)
+            _events.tryEmit("已卸载插件「${plugin.name}」")
         }
     }
 

@@ -110,6 +110,8 @@ data class NetworkServerEntity(
 
 enum class ThirdPartySourceType(val label: String) {
     JSON_API("JSON 音源接口"),
+    LX_MANIFEST("LX 声明式协议"),
+    MOEKOE_PLUGIN("MoeKoe 清单插件"),
     M3U_PLAYLIST("M3U / M3U8 歌单"),
     DIRECT_STREAM("在线电台 / 直链")
 }
@@ -120,7 +122,26 @@ data class CustomAudioSourceEntity(
     val name: String,
     val sourceType: ThirdPartySourceType,
     val endpointUrl: String,
+    val playUrlTemplate: String = "",
+    val lyricUrlTemplate: String = "",
+    val sourceVersion: String = "",
     val headerName: String = "",
     val encryptedHeaderValue: String = "",
+    val isBuiltIn: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "installed_plugins")
+data class InstalledPluginEntity(
+    @PrimaryKey val pluginId: String,
+    val name: String,
+    val version: String,
+    val minVersion: String = "",
+    val protocolType: String, // "LX_MANIFEST" or "MOEKOE_MANIFEST"
+    val description: String = "",
+    val manifestUrl: String = "",
+    val registeredSourceCount: Int = 0,
+    val isEnabled: Boolean = true,
+    val installedAt: Long = System.currentTimeMillis()
+)
+

@@ -26,12 +26,54 @@ class NetworkRepository(
     val servers: Flow<List<NetworkServerEntity>> = mediaDao.observeNetworkServers()
     val customAudioSources: Flow<List<com.example.data.local.CustomAudioSourceEntity>> =
         mediaDao.observeCustomAudioSources()
+    val installedPlugins: Flow<List<com.example.data.local.InstalledPluginEntity>> =
+        mediaDao.observeInstalledPlugins()
+
+    suspend fun seedBuiltInAudioSourcesIfNeeded(preferences: com.example.data.preferences.PlayerPreferences) {
+        if (preferences.hasSeededBuiltinSources()) return
+        if (mediaDao.countCustomAudioSources() == 0) {
+            val builtIns = listOf(
+                com.example.data.local.CustomAudioSourceEntity(
+                    name = "全球公开音乐电台（支持搜索）",
+                    sourceType = com.example.data.local.ThirdPartySourceType.JSON_API,
+                    endpointUrl = "https://de1.api.radio-browser.info/json/stations/search?name={query}&limit=30&order=clickcount&reverse=true&hidebroken=true",
+                    sourceVersion = "内置公开源",
+                    isBuiltIn = true
+                ),
+                com.example.data.local.CustomAudioSourceEntity(
+                    name = "华语 / 亚洲精选电台",
+                    sourceType = com.example.data.local.ThirdPartySourceType.JSON_API,
+                    endpointUrl = "https://de1.api.radio-browser.info/json/stations/search?tag=chinese&limit=30&order=clickcount&reverse=true&hidebroken=true",
+                    sourceVersion = "内置公开源",
+                    isBuiltIn = true
+                ),
+                com.example.data.local.CustomAudioSourceEntity(
+                    name = "深夜爵士与氛围轻音乐",
+                    sourceType = com.example.data.local.ThirdPartySourceType.JSON_API,
+                    endpointUrl = "https://de1.api.radio-browser.info/json/stations/search?tag=jazz&limit=30&order=clickcount&reverse=true&hidebroken=true",
+                    sourceVersion = "内置公开源",
+                    isBuiltIn = true
+                ),
+                com.example.data.local.CustomAudioSourceEntity(
+                    name = "SomaFM Groove Salad（无损氛围）",
+                    sourceType = com.example.data.local.ThirdPartySourceType.DIRECT_STREAM,
+                    endpointUrl = "https://ice1.somafm.com/groovesalad-128-mp3",
+                    sourceVersion = "内置公开源",
+                    isBuiltIn = true
+                )
+            )
+            builtIns.forEach { mediaDao.upsertCustomAudioSource(it) }
+        }
+        preferences.setBuiltinSourcesSeeded(true)
+    }
 
     suspend fun saveCustomAudioSource(
         id: Long = 0L,
         name: String,
         sourceType: com.example.data.local.ThirdPartySourceType,
         endpointUrl: String,
+        playUrlTemplate: String = "",
+        lyricUrlTemplate: String = "",
         headerName: String,
         plainHeaderValue: String,
         keepExistingHeaderIfBlank: Boolean = false
@@ -47,6 +89,8 @@ class NetworkRepository(
                 name = name.trim().ifEmpty { endpointUrl.trim() },
                 sourceType = sourceType,
                 endpointUrl = endpointUrl.trim(),
+                playUrlTemplate = playUrlTemplate.trim(),
+                lyricUrlTemplate = lyricUrlTemplate.trim(),
                 headerName = headerName.trim(),
                 encryptedHeaderValue = encrypted
             )
@@ -63,6 +107,36 @@ class NetworkRepository(
     ): List<ThirdPartyTrack> {
         val secret = credentialVault.decrypt(source.encryptedHeaderValue)
         return thirdPartyClient.fetchTracks(source, secret, query)
+    }
+
+    suspend fun resolveThirdPartyTrack(
+        source: com.example.data.local.CustomAudioSourceEntity,
+        track: ThirdPartyTrack
+    ): ThirdPartyTrack {
+        val secret = credentialVault.decrypt(source.encryptedHeaderValue)
+        return thirdPartyClient.resolveTrackForPlayback(source, secret, track)
+    }
+
+    suspend fun importPluginFromUrl(url: String): ParsedPluginImport {
+        val parsed = thirdPartyClient.importPluginFromUrl(url)
+        mediaDao.upsertInstalledPlugin(parsed.plugin)
+        parsed.sources.forEach { mediaDao.upsertCustomAudioSource(it) }
+        return parsed
+    }
+
+    suspend fun importPluginFromBytes(fileName: String, bytes: ByteArray): ParsedPluginImport {
+        val parsed = thirdPartyClient.importPluginFromBytes(fileName, bytes)
+        mediaDao.upsertInstalledPlugin(parsed.plugin)
+        parsed.sources.forEach { mediaDao.upsertCustomAudioSource(it) }
+        return parsed
+    }
+
+    suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) {
+        mediaDao.setPluginEnabled(pluginId, enabled)
+    }
+
+    suspend fun deleteInstalledPlugin(pluginId: String) {
+        mediaDao.deleteInstalledPlugin(pluginId)
     }
 
     fun toPlayableMediaEntity(sourceName: String, track: ThirdPartyTrack): MediaItemEntity =

@@ -15,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -652,25 +654,48 @@ fun CoverSwipePager(
 ) {
     val safeList = queue.ifEmpty { return }
     val safeIndex = currentIndex.coerceIn(0, safeList.lastIndex)
+    val latestCurrentIndex by rememberUpdatedState(safeIndex)
+    val latestOnSelectIndex by rememberUpdatedState(onSelectIndex)
+
     val pagerState = rememberPagerState(
         initialPage = safeIndex,
         pageCount = { safeList.size }
     )
+    var isProgrammaticScroll by remember { mutableStateOf(false) }
+    var userDragged by remember { mutableStateOf(false) }
 
-    // Player track changed externally (Next/Prev/Auto-advance) -> scroll cover pager smoothly
-    LaunchedEffect(safeIndex, safeList.size) {
-        if (pagerState.currentPage != safeIndex && safeIndex in safeList.indices) {
-            pagerState.animateScrollToPage(safeIndex)
+    // Track actual user touch drags so button clicks never feed back into onSelectIndex
+    LaunchedEffect(pagerState.interactionSource) {
+        pagerState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                userDragged = true
+            }
         }
     }
 
-    // User swiped cover left/right -> switch track seamlessly
-    LaunchedEffect(pagerState, safeList) {
-        snapshotFlow { pagerState.settledPage }
+    // Player track changed externally (Prev/Next button or auto-advance) -> animate cover smoothly
+    LaunchedEffect(safeIndex, safeList.size) {
+        if (pagerState.currentPage != safeIndex && safeIndex in safeList.indices) {
+            userDragged = false
+            isProgrammaticScroll = true
+            try {
+                pagerState.animateScrollToPage(safeIndex)
+            } finally {
+                isProgrammaticScroll = false
+            }
+        }
+    }
+
+    // Only switch track when a real user swipe settles onto a different cover
+    LaunchedEffect(pagerState, safeList.size) {
+        snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
             .distinctUntilChanged()
-            .collect { settled ->
-                if (settled != currentIndex && settled in safeList.indices) {
-                    onSelectIndex(settled)
+            .collect { (inProgress, page) ->
+                if (!inProgress && userDragged && !isProgrammaticScroll) {
+                    userDragged = false
+                    if (page != latestCurrentIndex && page in safeList.indices) {
+                        latestOnSelectIndex(page)
+                    }
                 }
             }
     }

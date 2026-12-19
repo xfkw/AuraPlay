@@ -1,0 +1,114 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCloudFavorite(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.artist is string && data.artist.size() <= 160 &&
+        data.album is string && data.album.size() <= 160 &&
+        data.mediaType is string && data.mediaType in ['AUDIO', 'VIDEO'] &&
+        data.sourceLabel is string && data.sourceLabel.size() <= 120 &&
+        data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudAudioSource(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.sourceType is string &&
+        data.sourceType in ['JSON_API', 'M3U_PLAYLIST', 'DIRECT_STREAM', 'LX_MANIFEST', 'MOEKOE_PLUGIN'] &&
+        data.endpointUrl is string && data.endpointUrl.size() >= 8 && data.endpointUrl.size() <= 1024 &&
+        (!('playUrlTemplate' in data) || (data.playUrlTemplate is string && data.playUrlTemplate.size() <= 1024)) &&
+        (!('lyricUrlTemplate' in data) || (data.lyricUrlTemplate is string && data.lyricUrlTemplate.size() <= 1024)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAiMusicNote(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.trackTitle is string && data.trackTitle.size() >= 1 && data.trackTitle.size() <= 200 &&
+        data.promptType is string && data.promptType in ['INSIGHT', 'LYRICS', 'EQ_ADVICE', 'CUSTOM'] &&
+        data.promptText is string && data.promptText.size() >= 1 && data.promptText.size() <= 1500 &&
+        data.responseText is string && data.responseText.size() >= 1 && data.responseText.size() <= 12000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/cloudFavorites/{favoriteId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(favoriteId);
+      allow create: if isOwner(userId) &&
+        isValidId(favoriteId) &&
+        incoming().keys().hasAll(['userId', 'title', 'artist', 'album', 'mediaType', 'sourceLabel', 'durationMs', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'artist', 'album', 'mediaType', 'sourceLabel', 'durationMs', 'createdAt', 'updatedAt']) &&
+        isValidCloudFavorite(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(favoriteId) &&
+        isValidCloudFavorite(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'album', 'mediaType', 'sourceLabel', 'durationMs', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(favoriteId);
+    }
+
+    match /users/{userId}/cloudSources/{sourceId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(sourceId);
+      allow create: if isOwner(userId) &&
+        isValidId(sourceId) &&
+        incoming().keys().hasAll(['userId', 'name', 'sourceType', 'endpointUrl', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'sourceType', 'endpointUrl', 'playUrlTemplate', 'lyricUrlTemplate', 'createdAt', 'updatedAt']) &&
+        isValidCloudAudioSource(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(sourceId) &&
+        isValidCloudAudioSource(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sourceType', 'endpointUrl', 'playUrlTemplate', 'lyricUrlTemplate', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(sourceId);
+    }
+
+    match /users/{userId}/aiNotes/{noteId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(noteId);
+      allow create: if isOwner(userId) &&
+        isValidId(noteId) &&
+        incoming().keys().hasAll(['userId', 'trackTitle', 'promptType', 'promptText', 'responseText', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'trackTitle', 'promptType', 'promptText', 'responseText', 'createdAt', 'updatedAt']) &&
+        isValidAiMusicNote(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(noteId) &&
+        isValidAiMusicNote(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['trackTitle', 'promptType', 'promptText', 'responseText', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(noteId);
+    }
+  }
+}

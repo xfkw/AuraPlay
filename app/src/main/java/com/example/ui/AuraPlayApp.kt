@@ -60,7 +60,9 @@ import com.example.data.local.MediaType
 import com.example.data.local.ThirdPartySourceType
 import com.example.ui.car.CarModeScreen
 import com.example.ui.components.AddToPlaylistSheet
+import com.example.ui.components.CloudAccountSheet
 import com.example.ui.components.FoldersManagerSheet
+import com.example.ui.components.GeminiAiAssistantSheet
 import com.example.ui.components.LyricsEditorSheet
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.Mp3RingtoneTrimmerSheet
@@ -79,6 +81,8 @@ import com.example.ui.screens.NetworkScreen
 import com.example.ui.screens.PlaylistDetailTarget
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.VideoLibraryScreen
+import com.example.ui.viewmodel.CloudSyncViewModel
+import com.example.ui.viewmodel.GeminiAiViewModel
 import com.example.ui.viewmodel.LibraryViewModel
 import com.example.ui.viewmodel.NetworkAndToolsViewModel
 import com.example.ui.viewmodel.PlayerViewModel
@@ -105,6 +109,11 @@ fun AuraPlayApp(
     libraryViewModel: LibraryViewModel,
     playerViewModel: PlayerViewModel,
     networkToolsViewModel: NetworkAndToolsViewModel,
+    cloudSyncViewModel: CloudSyncViewModel,
+    geminiAiViewModel: GeminiAiViewModel,
+    userDisplayName: String,
+    userEmail: String,
+    onSignOut: () -> Unit,
     isInPipMode: Boolean,
     onRequestEnterPip: () -> Unit,
     onVideoScreenStateChanged: (Boolean) -> Unit
@@ -124,8 +133,16 @@ fun AuraPlayApp(
     val networkBrowserState by networkToolsViewModel.browserState.collectAsStateWithLifecycle()
     val customSources by networkToolsViewModel.customSources.collectAsStateWithLifecycle()
     val thirdPartyState by networkToolsViewModel.thirdPartyState.collectAsStateWithLifecycle()
+    val installedPlugins by networkToolsViewModel.installedPlugins.collectAsStateWithLifecycle()
+    val isImportingPlugin by networkToolsViewModel.isImportingPlugin.collectAsStateWithLifecycle()
     val conversionState by networkToolsViewModel.conversionState.collectAsStateWithLifecycle()
     val trimmerState by networkToolsViewModel.trimmerState.collectAsStateWithLifecycle()
+
+    val cloudFavoritesState by cloudSyncViewModel.favoritesState.collectAsStateWithLifecycle()
+    val cloudSourcesState by cloudSyncViewModel.sourcesState.collectAsStateWithLifecycle()
+    val cloudAiNotesState by cloudSyncViewModel.aiNotesState.collectAsStateWithLifecycle()
+    val isCloudSyncing by cloudSyncViewModel.isSyncing.collectAsStateWithLifecycle()
+    val geminiAiState by geminiAiViewModel.uiState.collectAsStateWithLifecycle()
 
     var playlistDetailTarget by remember { mutableStateOf<PlaylistDetailTarget?>(null) }
     var addToPlaylistMedia by remember { mutableStateOf<MediaItemEntity?>(null) }
@@ -139,12 +156,15 @@ fun AuraPlayApp(
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showThemePickerSheet by remember { mutableStateOf(false) }
     var showLyricsEditorSheet by remember { mutableStateOf(false) }
+    var showAiAssistantSheet by remember { mutableStateOf(false) }
+    var showCloudAccountSheet by remember { mutableStateOf(false) }
     var manualCarModePreview by remember { mutableStateOf(false) }
     var requestedNotificationPerm by remember { mutableStateOf(false) }
 
-    // Automatically scan accessible local media & authorized SAF folders on launch
+    // Scan local media ONLY on first launch ever, and seed built-in open audio sources
     LaunchedEffect(Unit) {
         libraryViewModel.runAutoScanOnStartup()
+        networkToolsViewModel.seedBuiltInSourcesIfNeeded()
     }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
@@ -183,6 +203,13 @@ fun AuraPlayApp(
                     }
                 }
             }
+        }
+    )
+
+    val pluginFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            uri?.let { networkToolsViewModel.importPluginFromUri(it) }
         }
     )
 
@@ -225,6 +252,9 @@ fun AuraPlayApp(
     }
     LaunchedEffect(Unit) {
         networkToolsViewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    }
+    LaunchedEffect(Unit) {
+        cloudSyncViewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
     LaunchedEffect(Unit) {
         playerViewModel.openFullPlayerEvent.collect { type ->
@@ -424,6 +454,9 @@ fun AuraPlayApp(
                                     onImportFolder = launchFolderImport,
                                     onImportMusic = launchMusicImport,
                                     onImportVideo = launchVideoImport,
+                                    onManualScan = libraryViewModel::manualScanLocalMedia,
+                                    onOpenAiAssistant = { showAiAssistantSheet = true },
+                                    onOpenCloudAccount = { showCloudAccountSheet = true },
                                     onOpenFoldersSheet = { showFoldersSheet = true },
                                     onOpenEqualizerSheet = { showEqualizerSheet = true },
                                     onOpenThemePicker = { showThemePickerSheet = true },
@@ -449,6 +482,7 @@ fun AuraPlayApp(
                                     onFilterChange = libraryViewModel::setMusicFilter,
                                     onImportMusic = launchMusicImport,
                                     onImportFolder = launchFolderImport,
+                                    onManualScan = libraryViewModel::manualScanLocalMedia,
                                     onPlayQueue = playQueueAndRequestNotif,
                                     onShufflePlay = { list ->
                                         if (list.isNotEmpty()) playQueueAndRequestNotif(list.shuffled(), 0)
@@ -470,6 +504,7 @@ fun AuraPlayApp(
                                     onFolderFilterChange = libraryViewModel::setSelectedFolderFilter,
                                     onImportVideo = launchVideoImport,
                                     onImportFolder = launchFolderImport,
+                                    onManualScan = libraryViewModel::manualScanLocalMedia,
                                     onPlayQueue = playQueueAndRequestNotif,
                                     onToggleFavorite = libraryViewModel::toggleFavorite,
                                     onAddToPlaylist = { addToPlaylistMedia = it },
@@ -485,6 +520,8 @@ fun AuraPlayApp(
                                     browserState = networkBrowserState,
                                     customSources = customSources,
                                     thirdPartyState = thirdPartyState,
+                                    installedPlugins = installedPlugins,
+                                    isImportingPlugin = isImportingPlugin,
                                     onOpenServer = networkToolsViewModel::openServer,
                                     onNavigateUp = networkToolsViewModel::navigateUpDirectory,
                                     onOpenDirectory = networkToolsViewModel::openDirectory,
@@ -518,11 +555,11 @@ fun AuraPlayApp(
                                     onSearchCustomSource = networkToolsViewModel::searchCustomSource,
                                     onRefreshCustomSource = networkToolsViewModel::refreshCustomSource,
                                     onPlayThirdPartyTrack = { track ->
-                                        networkToolsViewModel.buildThirdPartyQueue(track)?.let { (queue, idx) ->
+                                        networkToolsViewModel.resolveAndBuildThirdPartyQueue(track) { queue, idx ->
                                             playQueueAndRequestNotif(queue, idx)
                                         }
                                     },
-                                    onSaveCustomSource = { id, name, type, url, hName, hVal, keep ->
+                                    onSaveCustomSource = { id, name, type, url, hName, hVal, keep, playTpl, lyricTpl ->
                                         networkToolsViewModel.saveCustomSource(
                                             id = id,
                                             name = name,
@@ -530,10 +567,20 @@ fun AuraPlayApp(
                                             endpointUrl = url,
                                             headerName = hName,
                                             headerValue = hVal,
-                                            keepExistingHeaderIfBlank = keep
+                                            keepExistingHeaderIfBlank = keep,
+                                            playUrlTemplate = playTpl,
+                                            lyricUrlTemplate = lyricTpl
                                         )
                                     },
                                     onDeleteCustomSource = networkToolsViewModel::deleteCustomSource,
+                                    onImportPluginUrl = networkToolsViewModel::importPluginFromUrl,
+                                    onImportPluginFile = {
+                                        pluginFilePickerLauncher.launch(
+                                            arrayOf("application/json", "application/zip", "text/plain", "*/*")
+                                        )
+                                    },
+                                    onTogglePlugin = networkToolsViewModel::setPluginEnabled,
+                                    onDeletePlugin = networkToolsViewModel::deletePlugin,
                                     contentBottomPadding = if (useRail) miniPlayerBottomReserve else 8.dp
                                 )
                             }
@@ -758,7 +805,7 @@ fun AuraPlayApp(
             },
             onRescanAll = {
                 showFoldersSheet = false
-                libraryViewModel.rescanAllFolders()
+                libraryViewModel.manualScanLocalMedia()
             },
             onPruneInvalid = {
                 showFoldersSheet = false
@@ -806,6 +853,41 @@ fun AuraPlayApp(
             currentSpeed = playerState.playbackSpeed,
             onDismiss = { showSpeedSheet = false },
             onSelectSpeed = playerViewModel::setPlaybackSpeed
+        )
+    }
+
+    if (showAiAssistantSheet) {
+        GeminiAiAssistantSheet(
+            currentTrack = playerState.currentMedia,
+            aiState = geminiAiState,
+            aiNotesState = cloudAiNotesState,
+            onAnalyzeTrack = { geminiAiViewModel.analyzeTrack(playerState.currentMedia) },
+            onAnalyzeLyrics = { geminiAiViewModel.analyzeLyrics(playerState.currentMedia) },
+            onRecommendEq = { geminiAiViewModel.recommendEq(playerState.currentMedia) },
+            onAskCustom = { prompt -> geminiAiViewModel.askCustomPrompt(prompt, playerState.currentMedia) },
+            onSaveNote = cloudSyncViewModel::saveAiNote,
+            onDeleteNote = cloudSyncViewModel::deleteAiNote,
+            onDismiss = { showAiAssistantSheet = false }
+        )
+    }
+
+    if (showCloudAccountSheet) {
+        CloudAccountSheet(
+            userDisplayName = userDisplayName,
+            userEmail = userEmail,
+            isSyncing = isCloudSyncing,
+            favoritesState = cloudFavoritesState,
+            sourcesState = cloudSourcesState,
+            aiNotesState = cloudAiNotesState,
+            onBackupFavorites = { cloudSyncViewModel.syncFavoritesToCloud(libraryState.favorites) },
+            onBackupSources = { cloudSyncViewModel.syncSourcesToCloud(customSources) },
+            onDeleteCloudFavorite = cloudSyncViewModel::deleteCloudFavorite,
+            onDeleteCloudSource = cloudSyncViewModel::deleteCloudSource,
+            onSignOut = {
+                showCloudAccountSheet = false
+                onSignOut()
+            },
+            onDismiss = { showCloudAccountSheet = false }
         )
     }
 }

@@ -19,19 +19,36 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.local.MediaType
+import com.example.firebase.CloudMediaRepository
+import com.example.firebase.configureAppCheck
+import com.example.firebase.signOutGoogle
 import com.example.ui.AuraPlayApp
+import com.example.ui.auth.AuthScreen
 import com.example.ui.theme.AuraPlayTheme
+import com.example.ui.viewmodel.CloudSyncViewModel
+import com.example.ui.viewmodel.GeminiAiViewModel
 import com.example.ui.viewmodel.LibraryViewModel
 import com.example.ui.viewmodel.PlayerViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -55,6 +72,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // STEP 1: Configure Firebase App Check with launch intent before any UI, ViewModels, or Firebase operations
+        configureAppCheck(this, intent)
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -100,15 +121,66 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = barStyle
                 )
             }
+
+            var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+            DisposableEffect(Unit) {
+                val authListener = FirebaseAuth.AuthStateListener { auth ->
+                    currentUser = auth.currentUser
+                }
+                Firebase.auth.addAuthStateListener(authListener)
+                onDispose { Firebase.auth.removeAuthStateListener(authListener) }
+            }
+
+            val signOutScope = rememberCoroutineScope()
+            val credentialManager = remember { CredentialManager.create(this) }
+
             AuraPlayTheme(themeStyle = themeStyle) {
-                AuraPlayApp(
-                    libraryViewModel = libraryViewModel,
-                    playerViewModel = playerViewModel,
-                    networkToolsViewModel = networkToolsViewModel,
-                    isInPipMode = isInPipModeState,
-                    onRequestEnterPip = { enterVideoPip() },
-                    onVideoScreenStateChanged = { onVideo -> isOnVideoScreen = onVideo }
-                )
+                val signedInUser = currentUser
+                if (signedInUser == null) {
+                    AuthScreen(
+                        onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                    )
+                } else {
+                    val uid = signedInUser.uid
+                    key(uid) {
+                        val cloudSyncViewModel: CloudSyncViewModel = viewModel(
+                            key = "cloud_$uid",
+                            factory = viewModelFactory {
+                                initializer {
+                                    CloudSyncViewModel(
+                                        repository = CloudMediaRepository(applicationContext),
+                                        currentUserId = uid
+                                    )
+                                }
+                            }
+                        )
+                        val geminiAiViewModel: GeminiAiViewModel = viewModel(
+                            key = "ai_$uid",
+                            factory = viewModelFactory {
+                                initializer { GeminiAiViewModel() }
+                            }
+                        )
+                        AuraPlayApp(
+                            libraryViewModel = libraryViewModel,
+                            playerViewModel = playerViewModel,
+                            networkToolsViewModel = networkToolsViewModel,
+                            cloudSyncViewModel = cloudSyncViewModel,
+                            geminiAiViewModel = geminiAiViewModel,
+                            userDisplayName = signedInUser.displayName.orEmpty(),
+                            userEmail = signedInUser.email.orEmpty(),
+                            onSignOut = {
+                                signOutGoogle(
+                                    credentialManager = credentialManager,
+                                    scope = signOutScope,
+                                    onSignOutComplete = { currentUser = null }
+                                )
+                            },
+                            isInPipMode = isInPipModeState,
+                            onRequestEnterPip = { enterVideoPip() },
+                            onVideoScreenStateChanged = { onVideo -> isOnVideoScreen = onVideo }
+                        )
+                    }
+                }
             }
         }
     }

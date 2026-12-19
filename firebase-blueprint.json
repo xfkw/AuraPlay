@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "CloudFavorite": {
+      "title": "CloudFavorite",
+      "description": "User favorite track or video synced to Firestore",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Media title"
+        },
+        "artist": {
+          "type": "string",
+          "description": "Artist or creator name"
+        },
+        "album": {
+          "type": "string",
+          "description": "Album or folder name"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["AUDIO", "VIDEO"],
+          "description": "Media type"
+        },
+        "sourceLabel": {
+          "type": "string",
+          "description": "Local, NAS, or third-party source label"
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Duration in milliseconds"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["userId", "title", "artist", "album", "mediaType", "sourceLabel", "durationMs", "createdAt", "updatedAt"]
+    },
+    "CloudAudioSource": {
+      "title": "CloudAudioSource",
+      "description": "User custom third-party audio source synced to Firestore",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the audio source"
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["JSON_API", "M3U_PLAYLIST", "DIRECT_STREAM", "LX_MANIFEST", "MOEKOE_PLUGIN"],
+          "description": "Audio source protocol type"
+        },
+        "endpointUrl": {
+          "type": "string",
+          "description": "Primary endpoint URL"
+        },
+        "playUrlTemplate": {
+          "type": "string",
+          "description": "Optional playback URL resolution template"
+        },
+        "lyricUrlTemplate": {
+          "type": "string",
+          "description": "Optional lyric URL resolution template"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["userId", "name", "sourceType", "endpointUrl", "createdAt", "updatedAt"]
+    },
+    "AiMusicNote": {
+      "title": "AiMusicNote",
+      "description": "Gemini AI music insight, lyric translation, or EQ tuning note saved by user",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID"
+        },
+        "trackTitle": {
+          "type": "string",
+          "description": "Related track title or topic"
+        },
+        "promptType": {
+          "type": "string",
+          "enum": ["INSIGHT", "LYRICS", "EQ_ADVICE", "CUSTOM"],
+          "description": "Category of AI music assistant request"
+        },
+        "promptText": {
+          "type": "string",
+          "description": "Prompt sent to Gemini"
+        },
+        "responseText": {
+          "type": "string",
+          "description": "Generated Gemini response saved by user"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["userId", "trackTitle", "promptType", "promptText", "responseText", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/cloudFavorites/{favoriteId}": {
+      "schema": {
+        "$ref": "#/entities/CloudFavorite"
+      },
+      "description": "Per-user synced favorite audio and video metadata"
+    },
+    "/users/{userId}/cloudSources/{sourceId}": {
+      "schema": {
+        "$ref": "#/entities/CloudAudioSource"
+      },
+      "description": "Per-user synced custom third-party audio source endpoints"
+    },
+    "/users/{userId}/aiNotes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/AiMusicNote"
+      },
+      "description": "Per-user saved Gemini AI music insights, lyric analysis, and EQ guides"
+    }
+  }
+}

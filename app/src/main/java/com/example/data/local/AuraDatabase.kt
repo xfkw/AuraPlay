@@ -36,9 +36,10 @@ class MediaTypeConverters {
         PlaylistEntity::class,
         PlaylistMediaCrossRef::class,
         NetworkServerEntity::class,
-        CustomAudioSourceEntity::class
+        CustomAudioSourceEntity::class,
+        InstalledPluginEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(MediaTypeConverters::class)
