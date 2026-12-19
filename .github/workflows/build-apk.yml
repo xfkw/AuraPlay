@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
-    name: Build Debug APK
+    name: Build & Publish Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -68,3 +68,17 @@ jobs:
           name: AuraPlay-APK
           path: dist/AuraPlay-debug.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest-apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/AuraPlay-debug.apk --clobber
+            gh release edit "$TAG" --title "AuraPlay 最新安装包 (Latest APK)" --notes "由 GitHub Actions 自动打包，对应提交 ${GITHUB_SHA::7}。"
+          else
+            gh release create "$TAG" dist/AuraPlay-debug.apk \
+              --title "AuraPlay 最新安装包 (Latest APK)" \
+              --notes "由 GitHub Actions 自动打包，对应提交 ${GITHUB_SHA::7}。"
+          fi
