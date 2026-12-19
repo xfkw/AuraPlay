@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -427,6 +428,7 @@ fun CloudAccountSheet(
     onDeleteCloudSource: (String) -> Unit,
     onRequestGoogleSignIn: () -> Unit,
     onSwitchToLocalMode: () -> Unit,
+    onOpenAboutSheet: () -> Unit = {},
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -730,6 +732,18 @@ fun CloudAccountSheet(
                     Spacer(Modifier.width(6.dp))
                     Text("退出 Google 账号")
                 }
+            }
+
+            OutlinedButton(
+                onClick = onOpenAboutSheet,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("cloud_sheet_open_about_btn")
+            ) {
+                Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("关于软件 · 声明与在线更新")
             }
         }
     }

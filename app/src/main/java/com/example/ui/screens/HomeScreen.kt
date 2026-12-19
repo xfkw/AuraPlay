@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -84,6 +85,8 @@ fun HomeScreen(
     onManualScan: () -> Unit,
     onOpenAiAssistant: () -> Unit,
     onOpenCloudAccount: () -> Unit,
+    onOpenAboutSheet: () -> Unit = {},
+    hasUpdateAvailable: Boolean = false,
     isCloudSignedIn: Boolean = true,
     onOpenFoldersSheet: () -> Unit,
     onOpenEqualizerSheet: () -> Unit,
@@ -258,6 +261,14 @@ fun HomeScreen(
                                 onClick = {
                                     importMenuExpanded = false
                                     onImportVideo()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("关于软件 · 声明与检查更新") },
+                                leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                                onClick = {
+                                    importMenuExpanded = false
+                                    onOpenAboutSheet()
                                 }
                             )
                         }
@@ -437,6 +448,73 @@ fun HomeScreen(
                         onTrimRingtone = { onTrimRingtone(track) },
                         onRemove = { onRemoveMedia(track) }
                     )
+                }
+            }
+        }
+
+        // Software Statement, GitHub Repo & Online Update Entry Card
+        item(key = "about_footer_card") {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable(onClick = onOpenAboutSheet)
+                    .testTag("home_about_update_card"),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(
+                    1.dp,
+                    if (hasUpdateAvailable) LuminousCyan.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(LuminousCyan.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = LuminousCyan,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "关于软件 · 声明与在线更新",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "开源免责声明 · GitHub 仓库 · 检查最新版本",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (hasUpdateAvailable) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = LuminousCyan.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                text = "可更新",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LuminousCyan,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

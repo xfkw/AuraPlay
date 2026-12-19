@@ -3,6 +3,7 @@ package com.example
 import android.app.Application
 import com.example.data.MediaRepository
 import com.example.data.local.AuraDatabase
+import com.example.data.network.AppUpdateChecker
 import com.example.data.network.CredentialVault
 import com.example.data.network.NetworkRepository
 import com.example.data.network.OnlineMetadataMatcher
@@ -27,6 +28,8 @@ class AuraPlayApplication : Application() {
         private set
     lateinit var onlineMetadataMatcher: OnlineMetadataMatcher
         private set
+    lateinit var appUpdateChecker: AppUpdateChecker
+        private set
     lateinit var audioEffectController: AudioEffectController
         private set
     lateinit var sleepTimerController: SleepTimerController
@@ -41,6 +44,7 @@ class AuraPlayApplication : Application() {
         credentialVault = CredentialVault()
         networkRepository = NetworkRepository(database.mediaDao(), credentialVault)
         onlineMetadataMatcher = OnlineMetadataMatcher(this)
+        appUpdateChecker = AppUpdateChecker()
         audioEffectController = AudioEffectController(playerPreferences)
         sleepTimerController = SleepTimerController()
     }

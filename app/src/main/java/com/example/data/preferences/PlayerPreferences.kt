@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.BuildConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -77,6 +78,8 @@ class PlayerPreferences(private val context: Context) {
         val HAS_COMPLETED_INITIAL_SCAN = booleanPreferencesKey("has_completed_initial_scan")
         val HAS_SEEDED_BUILTIN_SOURCES = booleanPreferencesKey("has_seeded_builtin_sources")
         val USE_LOCAL_MODE = booleanPreferencesKey("use_local_mode")
+        val GITHUB_REPO_URL = stringPreferencesKey("github_repo_url")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.playerDataStore.data.map { prefs ->
@@ -176,5 +179,22 @@ class PlayerPreferences(private val context: Context) {
 
     suspend fun setUseLocalMode(enabled: Boolean) {
         context.playerDataStore.edit { it[Keys.USE_LOCAL_MODE] = enabled }
+    }
+
+    val githubRepoUrlFlow: Flow<String> = context.playerDataStore.data.map { prefs ->
+        val saved = prefs[Keys.GITHUB_REPO_URL]?.trim().orEmpty()
+        saved.ifBlank { BuildConfig.DEFAULT_GITHUB_REPO }
+    }
+
+    suspend fun setGithubRepoUrl(url: String) {
+        context.playerDataStore.edit { it[Keys.GITHUB_REPO_URL] = url.trim() }
+    }
+
+    val autoCheckUpdatesFlow: Flow<Boolean> = context.playerDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_CHECK_UPDATES] ?: true
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.playerDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
     }
 }

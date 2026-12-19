@@ -58,7 +58,9 @@ import com.example.R
 import com.example.data.local.MediaItemEntity
 import com.example.data.local.MediaType
 import com.example.data.local.ThirdPartySourceType
+import com.example.data.network.AppUpdateCheckState
 import com.example.ui.car.CarModeScreen
+import com.example.ui.components.AboutAndUpdateSheet
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.CloudAccountSheet
 import com.example.ui.components.FoldersManagerSheet
@@ -131,6 +133,9 @@ fun AuraPlayApp(
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val themeStyle by libraryViewModel.themeStyle.collectAsStateWithLifecycle()
     val isMatchingMetadata by libraryViewModel.isMatchingMetadata.collectAsStateWithLifecycle()
+    val githubRepoUrl by libraryViewModel.githubRepoUrl.collectAsStateWithLifecycle()
+    val autoCheckUpdates by libraryViewModel.autoCheckUpdates.collectAsStateWithLifecycle()
+    val updateCheckState by libraryViewModel.updateCheckState.collectAsStateWithLifecycle()
     val playerState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val media3Player by playerViewModel.player.collectAsStateWithLifecycle()
     val eqState by playerViewModel.equalizerState.collectAsStateWithLifecycle()
@@ -171,13 +176,15 @@ fun AuraPlayApp(
     var showLyricsEditorSheet by remember { mutableStateOf(false) }
     var showAiAssistantSheet by remember { mutableStateOf(false) }
     var showCloudAccountSheet by remember { mutableStateOf(false) }
+    var showAboutUpdateSheet by remember { mutableStateOf(false) }
     var manualCarModePreview by remember { mutableStateOf(false) }
     var requestedNotificationPerm by remember { mutableStateOf(false) }
 
-    // Scan local media ONLY on first launch ever, and seed built-in open audio sources
+    // Scan local media ONLY on first launch ever, seed built-in open audio sources, and run optional update check
     LaunchedEffect(Unit) {
         libraryViewModel.runAutoScanOnStartup()
         networkToolsViewModel.seedBuiltInSourcesIfNeeded()
+        libraryViewModel.runStartupUpdateCheckIfEnabled()
     }
 
     // Automatically match missing cover art & synced LRC lyrics in the background when a track starts playing
@@ -486,6 +493,8 @@ fun AuraPlayApp(
                                     onManualScan = libraryViewModel::manualScanLocalMedia,
                                     onOpenAiAssistant = { showAiAssistantSheet = true },
                                     onOpenCloudAccount = { showCloudAccountSheet = true },
+                                    onOpenAboutSheet = { showAboutUpdateSheet = true },
+                                    hasUpdateAvailable = updateCheckState is AppUpdateCheckState.Available,
                                     isCloudSignedIn = isCloudSignedIn,
                                     onOpenFoldersSheet = { showFoldersSheet = true },
                                     onOpenEqualizerSheet = { showEqualizerSheet = true },
@@ -950,11 +959,27 @@ fun AuraPlayApp(
                 showCloudAccountSheet = false
                 onSwitchToLocalMode()
             },
+            onOpenAboutSheet = {
+                showCloudAccountSheet = false
+                showAboutUpdateSheet = true
+            },
             onSignOut = {
                 showCloudAccountSheet = false
                 onSignOut()
             },
             onDismiss = { showCloudAccountSheet = false }
+        )
+    }
+
+    if (showAboutUpdateSheet) {
+        AboutAndUpdateSheet(
+            githubRepoUrl = githubRepoUrl,
+            autoCheckUpdates = autoCheckUpdates,
+            updateCheckState = updateCheckState,
+            onSaveGithubRepoUrl = libraryViewModel::saveGithubRepoUrl,
+            onToggleAutoCheckUpdates = libraryViewModel::setAutoCheckUpdates,
+            onCheckForUpdates = { libraryViewModel.checkForUpdates(silent = false) },
+            onDismiss = { showAboutUpdateSheet = false }
         )
     }
 }

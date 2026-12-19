@@ -20,6 +20,18 @@ android {
     versionCode = 3
     versionName = "3.0"
 
+    val defaultGithubRepo = (providers.environmentVariable("GITHUB_REPOSITORY").orNull ?: "")
+      .trim()
+      .let { slug ->
+        when {
+          slug.isBlank() -> "https://github.com/xfkw/AuraPlay"
+          slug.startsWith("http://", ignoreCase = true) || slug.startsWith("https://", ignoreCase = true) -> slug
+          else -> "https://github.com/$slug"
+        }
+      }
+      .replace("\"", "")
+    buildConfigField("String", "DEFAULT_GITHUB_REPO", "\"$defaultGithubRepo\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

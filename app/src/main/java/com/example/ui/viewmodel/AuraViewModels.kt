@@ -16,10 +16,13 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.AuraPlayApplication
+import com.example.BuildConfig
 import com.example.data.local.FolderSourceEntity
 import com.example.data.local.MediaItemEntity
 import com.example.data.local.MediaType
 import com.example.data.local.PlaylistWithSummary
+import com.example.data.network.AppUpdateCheckState
+import com.example.data.network.AppUpdateChecker
 import com.example.data.preferences.AppThemeStyle
 import com.example.data.preferences.EqualizerPreset
 import com.example.data.preferences.RepeatModePref
@@ -108,6 +111,24 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = false
         )
+
+    val githubRepoUrl: StateFlow<String> = preferences.githubRepoUrlFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = BuildConfig.DEFAULT_GITHUB_REPO
+        )
+
+    val autoCheckUpdates: StateFlow<Boolean> = preferences.autoCheckUpdatesFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = true
+        )
+
+    private val _updateCheckState = MutableStateFlow<AppUpdateCheckState>(AppUpdateCheckState.Idle)
+    val updateCheckState: StateFlow<AppUpdateCheckState> = _updateCheckState.asStateFlow()
+    private var startupUpdateCheckDone = false
 
     val uiState: StateFlow<LibraryUiState> = combine(
         combine(
@@ -257,6 +278,89 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun setUseLocalMode(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setUseLocalMode(enabled)
+        }
+    }
+
+    fun saveGithubRepoUrl(rawInput: String) {
+        val trimmed = rawInput.trim()
+        viewModelScope.launch {
+            if (trimmed.isEmpty()) {
+                preferences.setGithubRepoUrl("")
+                _updateCheckState.value = AppUpdateCheckState.Idle
+                _events.tryEmit("已清空 GitHub 仓库地址")
+                return@launch
+            }
+            val parsed = AppUpdateChecker.parseGitHubRepo(trimmed)
+            if (parsed == null) {
+                _updateCheckState.value = AppUpdateCheckState.Error(
+                    "仓库地址格式不正确，请填写 https://github.com/用户名/仓库名 或 用户名/仓库名"
+                )
+                _events.tryEmit("仓库地址格式不正确")
+                return@launch
+            }
+            preferences.setGithubRepoUrl(parsed.htmlUrl)
+            _updateCheckState.value = AppUpdateCheckState.Idle
+            _events.tryEmit("已保存 GitHub 仓库：${parsed.owner}/${parsed.repo}")
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAutoCheckUpdates(enabled)
+        }
+    }
+
+    fun runStartupUpdateCheckIfEnabled() {
+        if (startupUpdateCheckDone) return
+        startupUpdateCheckDone = true
+        viewModelScope.launch {
+            val enabled = preferences.autoCheckUpdatesFlow.first()
+            val repo = preferences.githubRepoUrlFlow.first()
+            if (!enabled || repo.isBlank()) return@launch
+            checkForUpdates(silent = true)
+        }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        viewModelScope.launch {
+            val repo = preferences.githubRepoUrlFlow.first().trim()
+            if (repo.isBlank()) {
+                if (!silent) {
+                    _updateCheckState.value = AppUpdateCheckState.Error(
+                        "请先填写并保存你的 GitHub 仓库地址（例如 https://github.com/用户名/AuraPlay）"
+                    )
+                }
+                return@launch
+            }
+            if (!silent) {
+                _updateCheckState.value = AppUpdateCheckState.Checking
+            }
+            val result = app.appUpdateChecker.checkLatestRelease(
+                repoUrlOrSlug = repo,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            result.onSuccess { release ->
+                if (release != null && release.isNewerVersion) {
+                    _updateCheckState.value = AppUpdateCheckState.Available(release)
+                    if (silent && !release.isRollingLatestTag) {
+                        _events.tryEmit("发现新版本 ${release.tagName}，可在「关于与更新」中前往下载")
+                    }
+                } else {
+                    _updateCheckState.value = AppUpdateCheckState.UpToDate(release)
+                    if (!silent) {
+                        _events.tryEmit(
+                            if (release == null) "该仓库暂无已发布的 Release 版本"
+                            else "当前 v${BuildConfig.VERSION_NAME} 已是最新版本"
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                val msg = err.message ?: "检查更新失败，请检查网络连接"
+                if (!silent) {
+                    _updateCheckState.value = AppUpdateCheckState.Error(msg)
+                    _events.tryEmit(msg)
+                }
+            }
         }
     }
 
