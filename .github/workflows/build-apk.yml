@@ -148,6 +148,3 @@ jobs:
               --notes "$NOTES" \
               --latest
           fi
-
-          # Remove legacy rolling latest-apk tag if present so in-app updater tracks exact versioned releases cleanly
-          gh release delete latest-apk --yes --cleanup-tag >/dev/null 2>&1 || true

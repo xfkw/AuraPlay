@@ -20,8 +20,8 @@ android {
     applicationId = "com.aistudio.auraplay.vxkrmq"
     minSdk = 24
     targetSdk = 37
-    versionCode = 5
-    versionName = "5.0"
+    versionCode = 6
+    versionName = "6.0"
 
     val defaultGithubRepo = (providers.environmentVariable("GITHUB_REPOSITORY").orNull ?: "")
       .trim()
