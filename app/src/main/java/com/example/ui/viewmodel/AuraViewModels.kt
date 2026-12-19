@@ -337,7 +337,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             }
             val result = app.appUpdateChecker.checkLatestRelease(
                 repoUrlOrSlug = repo,
-                currentVersionName = BuildConfig.VERSION_NAME
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE
             )
             result.onSuccess { release ->
                 if (release != null && release.isNewerVersion) {

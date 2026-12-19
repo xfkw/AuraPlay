@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Build & Publish Debug APK
+    name: Build & Publish Slim Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -51,7 +51,7 @@ jobs:
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;37.0.0" || "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;36.0.0" || true
           fi
 
-      - name: Prepare debug keystore
+      - name: Prepare signing keystore (preserves upgrade compatibility)
         shell: bash
         run: |
           if [ -f "debug.keystore.base64" ]; then
@@ -70,53 +70,84 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          # Clone the exact same keypair under alias 'upload' so assembleRelease signs with the identical certificate.
+          cp debug.keystore /tmp/ci-upload.jks
+          keytool -changealias \
+            -keystore /tmp/ci-upload.jks \
+            -alias androiddebugkey \
+            -destalias upload \
+            -storepass android \
+            -keypass android
 
-      - name: Check project configuration files
+      - name: Read app version metadata
+        id: version
         shell: bash
         run: |
-          ls -la
-          ls -la app/
-          if [ ! -f "app/google-services.json" ]; then
-            echo "::warning::app/google-services.json is missing in repository!"
-          fi
+          VERSION_NAME="$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          VERSION_CODE="$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*=\s*([0-9]+).*/\1/')"
+          VERSION_NAME="${VERSION_NAME:-1.0}"
+          VERSION_CODE="${VERSION_CODE:-1}"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Detected AuraPlay v${VERSION_NAME} (Build ${VERSION_CODE})"
 
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Assemble Debug APK
+      - name: Assemble Slim R8 Release APK
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
+          KEYSTORE_PATH: /tmp/ci-upload.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+        run: gradle :app:assembleRelease --no-daemon --no-configuration-cache --stacktrace
 
-      - name: Rename APK for easy download
+      - name: Prepare versioned APK output
+        id: apk
         shell: bash
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/AuraPlay-debug.apk
-          ls -lh dist/AuraPlay-debug.apk
+          APK_FILE="dist/AuraPlay-v${{ steps.version.outputs.name }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_FILE"
+          SIZE_MB="$(awk "BEGIN {printf \"%.2f MB\", $(stat -c%s "$APK_FILE")/1048576}")"
+          echo "file=${APK_FILE}" >> "$GITHUB_OUTPUT"
+          echo "size=${SIZE_MB}" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK_FILE"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AuraPlay-APK
-          path: dist/AuraPlay-debug.apk
+          name: AuraPlay-v${{ steps.version.outputs.name }}-APK
+          path: ${{ steps.apk.outputs.file }}
           retention-days: 30
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish Versioned APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          TAG="latest-apk"
-          NOTES="由 GitHub Actions 自动编译发布，对应提交 \`${GITHUB_SHA::7}\`。"
+          TAG="${{ steps.version.outputs.tag }}"
+          TITLE="AuraPlay ${{ steps.version.outputs.tag }} (Build ${{ steps.version.outputs.code }})"
+          APK_FILE="${{ steps.apk.outputs.file }}"
+          NOTES="$(printf '由 GitHub Actions 自动编译的精简版安装包（已启用 R8 代码混淆压缩与无用资源裁剪）。\n\n- **版本号**：%s (Build %s)\n- **安装包体积**：%s\n- **对应提交**：`%s`\n- **升级说明**：签名与历史版本完全一致，下载后直接点击覆盖安装即可保留全部本地歌单与设置。' \
+            "${{ steps.version.outputs.tag }}" \
+            "${{ steps.version.outputs.code }}" \
+            "${{ steps.apk.outputs.size }}" \
+            "${GITHUB_SHA::7}")"
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/AuraPlay-debug.apk --clobber
-            gh release edit "$TAG" --title "AuraPlay 最新安装包 (Latest APK)" --notes "$NOTES"
+            gh release upload "$TAG" "$APK_FILE" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" dist/AuraPlay-debug.apk \
+            gh release create "$TAG" "$APK_FILE" \
               --target "${GITHUB_SHA}" \
-              --title "AuraPlay 最新安装包 (Latest APK)" \
-              --notes "$NOTES"
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
           fi
+
+          # Remove legacy rolling latest-apk tag if present so in-app updater tracks exact versioned releases cleanly
+          gh release delete latest-apk --yes --cleanup-tag >/dev/null 2>&1 || true

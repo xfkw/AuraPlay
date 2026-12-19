@@ -12,13 +12,16 @@ plugins {
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
+  androidResources {
+    localeFilters += listOf("zh", "en")
+  }
 
   defaultConfig {
     applicationId = "com.aistudio.auraplay.vxkrmq"
     minSdk = 24
     targetSdk = 37
-    versionCode = 4
-    versionName = "4.0"
+    versionCode = 5
+    versionName = "5.0"
 
     val defaultGithubRepo = (providers.environmentVariable("GITHUB_REPOSITORY").orNull ?: "")
       .trim()
@@ -56,7 +59,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -90,7 +94,10 @@ android {
         "META-INF/NOTICE",
         "META-INF/NOTICE.txt",
         "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
-        "META-INF/INDEX.LIST"
+        "META-INF/INDEX.LIST",
+        "META-INF/AL2.0",
+        "META-INF/LGPL2.1",
+        "DebugProbesKt.bin"
       )
     }
   }

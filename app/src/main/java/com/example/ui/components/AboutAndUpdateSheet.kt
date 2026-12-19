@@ -350,11 +350,12 @@ fun AboutAndUpdateSheet(
                                     modifier = Modifier.padding(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    val remoteBuildSuffix = rel.remoteVersionCode?.let { " (Build $it)" }.orEmpty()
                                     Text(
                                         text = if (rel.isRollingLatestTag) {
                                             "发现最新持续构建安装包：${rel.releaseName}"
                                         } else {
-                                            "发现新版本：${rel.tagName}（当前 v${BuildConfig.VERSION_NAME}）"
+                                            "发现新版本：${rel.tagName}$remoteBuildSuffix（当前 v${BuildConfig.VERSION_NAME}）"
                                         },
                                         style = MaterialTheme.typography.titleSmall,
                                         color = LuminousCyan,
@@ -427,8 +428,9 @@ fun AboutAndUpdateSheet(
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = updateCheckState.release?.let {
-                                            "当前 v${BuildConfig.VERSION_NAME} 已是最新版本（远程最新：${it.tagName}）"
+                                        text = updateCheckState.release?.let { rel ->
+                                            val buildInfo = rel.remoteVersionCode?.let { " / Build $it" }.orEmpty()
+                                            "当前 v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) 已是最新版本（远程最新：${rel.tagName}$buildInfo）"
                                         } ?: "当前仓库暂无已发布的 Release 版本。",
                                         style = MaterialTheme.typography.bodySmall
                                     )

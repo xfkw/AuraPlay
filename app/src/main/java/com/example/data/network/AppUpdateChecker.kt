@@ -15,7 +15,7 @@ data class GitHubRepoRef(
     val htmlUrl: String get() = "https://github.com/$owner/$repo"
     val releasesPageUrl: String get() = "https://github.com/$owner/$repo/releases"
     val issuesPageUrl: String get() = "https://github.com/$owner/$repo/issues"
-    val apiReleasesUrl: String get() = "https://api.github.com/repos/$owner/$repo/releases?per_page=5"
+    val apiReleasesUrl: String get() = "https://api.github.com/repos/$owner/$repo/releases?per_page=10"
 }
 
 data class GitHubReleaseInfo(
@@ -27,6 +27,7 @@ data class GitHubReleaseInfo(
     val apkDownloadUrl: String?,
     val apkFileName: String?,
     val apkSizeBytes: Long,
+    val remoteVersionCode: Int?,
     val isNewerVersion: Boolean,
     val isRollingLatestTag: Boolean
 )
@@ -41,7 +42,8 @@ sealed interface AppUpdateCheckState {
 
 /**
  * Policy-compliant online update checker backed by GitHub Releases API.
- * Queries latest release metadata only; user opens GitHub Releases / browser via standard Intent.
+ * Compares semantic version tags (e.g. v5.0) and optional Build codes accurately,
+ * and opens the release/APK URL in the system browser via standard Intent.
  */
 class AppUpdateChecker {
 
@@ -54,7 +56,8 @@ class AppUpdateChecker {
 
     suspend fun checkLatestRelease(
         repoUrlOrSlug: String,
-        currentVersionName: String
+        currentVersionName: String,
+        currentVersionCode: Int = 0
     ): Result<GitHubReleaseInfo?> = withContext(Dispatchers.IO) {
         val repoRef = parseGitHubRepo(repoUrlOrSlug)
             ?: return@withContext Result.failure(
@@ -84,65 +87,107 @@ class AppUpdateChecker {
                     return@use null
                 }
 
-                // Prefer first non-draft release
-                var targetObj: JSONObject? = null
-                for (i in 0 until releases.length()) {
-                    val obj = releases.optJSONObject(i) ?: continue
-                    if (!obj.optBoolean("draft", false)) {
-                        targetObj = obj
-                        break
-                    }
-                }
-                val releaseObj = targetObj ?: return@use null
-
-                val tagName = releaseObj.optString("tag_name").trim()
-                val name = releaseObj.optString("name").trim().ifBlank { tagName }
-                val publishedAt = releaseObj.optString("published_at").trim()
-                    .replace("T", " ")
-                    .replace("Z", " UTC")
-                val changelog = releaseObj.optString("body").trim()
-                    .ifBlank { "本次发布包含最新编译安装包与功能优化。" }
-                val htmlUrl = releaseObj.optString("html_url").trim().ifBlank { repoRef.releasesPageUrl }
-
-                var apkUrl: String? = null
-                var apkName: String? = null
-                var apkSize = 0L
-                val assets = releaseObj.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val assetName = asset.optString("name")
-                        if (assetName.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
-                            apkName = assetName
-                            apkSize = asset.optLong("size", 0L)
-                            break
+                val candidates = buildList {
+                    for (i in 0 until releases.length()) {
+                        val obj = releases.optJSONObject(i) ?: continue
+                        if (!obj.optBoolean("draft", false)) {
+                            add(parseReleaseObject(obj, repoRef, currentVersionName, currentVersionCode))
                         }
                     }
                 }
+                if (candidates.isEmpty()) return@use null
 
-                val isRollingLatest = tagName.equals("latest-apk", ignoreCase = true) ||
-                    tagName.equals("latest", ignoreCase = true)
-                val isNewer = if (isRollingLatest) {
-                    true
+                // Prefer versioned releases (e.g., v5.0, v6.0) over legacy rolling tags (latest-apk).
+                val versioned = candidates.filterNot { it.isRollingLatestTag }
+                if (versioned.isNotEmpty()) {
+                    versioned.maxWithOrNull(
+                        compareBy<GitHubReleaseInfo> { it.apkDownloadUrl != null }
+                            .thenComparator { a, b ->
+                                val semverCmp = compareSemanticVersions(a.tagName, b.tagName)
+                                if (semverCmp != 0) semverCmp
+                                else (a.remoteVersionCode ?: 0).compareTo(b.remoteVersionCode ?: 0)
+                            }
+                    )
                 } else {
-                    compareSemanticVersions(tagName, currentVersionName) > 0
+                    candidates.first()
                 }
-
-                GitHubReleaseInfo(
-                    tagName = tagName,
-                    releaseName = name,
-                    publishedAt = publishedAt,
-                    changelog = changelog,
-                    releaseHtmlUrl = htmlUrl,
-                    apkDownloadUrl = apkUrl,
-                    apkFileName = apkName,
-                    apkSizeBytes = apkSize,
-                    isNewerVersion = isNewer,
-                    isRollingLatestTag = isRollingLatest
-                )
             }
         }
+    }
+
+    private fun parseReleaseObject(
+        releaseObj: JSONObject,
+        repoRef: GitHubRepoRef,
+        currentVersionName: String,
+        currentVersionCode: Int
+    ): GitHubReleaseInfo {
+        val tagName = releaseObj.optString("tag_name").trim()
+        val name = releaseObj.optString("name").trim().ifBlank { tagName }
+        val publishedAt = releaseObj.optString("published_at").trim()
+            .replace("T", " ")
+            .replace("Z", " UTC")
+        val changelog = releaseObj.optString("body").trim()
+            .ifBlank { "本次发布包含最新编译安装包与功能优化。" }
+        val htmlUrl = releaseObj.optString("html_url").trim().ifBlank { repoRef.releasesPageUrl }
+
+        var apkUrl: String? = null
+        var apkName: String? = null
+        var apkSize = 0L
+        val assets = releaseObj.optJSONArray("assets")
+        if (assets != null) {
+            var fallbackApk: Triple<String?, String?, Long>? = null
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val assetName = asset.optString("name")
+                if (assetName.endsWith(".apk", ignoreCase = true)) {
+                    val url = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
+                    val size = asset.optLong("size", 0L)
+                    if (!assetName.contains("debug", ignoreCase = true)) {
+                        apkUrl = url
+                        apkName = assetName
+                        apkSize = size
+                        break
+                    } else if (fallbackApk == null) {
+                        fallbackApk = Triple(url, assetName, size)
+                    }
+                }
+            }
+            if (apkUrl == null && fallbackApk != null) {
+                apkUrl = fallbackApk.first
+                apkName = fallbackApk.second
+                apkSize = fallbackApk.third
+            }
+        }
+
+        val isRollingLatest = tagName.equals("latest-apk", ignoreCase = true) ||
+            tagName.equals("latest", ignoreCase = true)
+        val remoteVersionCode = extractBuildCode(name) ?: extractBuildCode(changelog)
+
+        val isNewer = if (isRollingLatest) {
+            true
+        } else {
+            val semverDiff = compareSemanticVersions(tagName, currentVersionName)
+            when {
+                semverDiff > 0 -> true
+                semverDiff < 0 -> false
+                remoteVersionCode != null && currentVersionCode > 0 -> remoteVersionCode > currentVersionCode
+                else -> false
+            }
+        }
+
+        return GitHubReleaseInfo(
+            tagName = tagName,
+            releaseName = name,
+            publishedAt = publishedAt,
+            changelog = changelog,
+            releaseHtmlUrl = htmlUrl,
+            apkDownloadUrl = apkUrl,
+            apkFileName = apkName,
+            apkSizeBytes = apkSize,
+            remoteVersionCode = remoteVersionCode,
+            isNewerVersion = isNewer,
+            isRollingLatestTag = isRollingLatest
+        )
     }
 
     companion object {
@@ -151,6 +196,7 @@ class AppUpdateChecker {
             option = RegexOption.IGNORE_CASE
         )
         private val SLUG_REGEX = Regex("^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$")
+        private val BUILD_CODE_REGEX = Regex("""(?i)\bbuild\s*[:#-]?\s*(\d+)\b""")
 
         fun parseGitHubRepo(input: String): GitHubRepoRef? {
             val trimmed = input.trim().removeSuffix("/")
@@ -176,6 +222,10 @@ class AppUpdateChecker {
 
         fun normalizeRepoUrl(input: String): String {
             return parseGitHubRepo(input)?.htmlUrl ?: input.trim()
+        }
+
+        fun extractBuildCode(text: String): Int? {
+            return BUILD_CODE_REGEX.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
         }
 
         /**
