@@ -30,16 +30,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses & install SDK 37
-        shell: bash
-        run: |
-          set +o pipefail
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "Using Android SDK at: $SDK_ROOT"
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-37" || true
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+        with:
+          packages: 'platform-tools platforms;android-37 build-tools;36.0.0'
 
       - name: Prepare debug keystore
         shell: bash
@@ -73,7 +65,7 @@ jobs:
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 9.3.1
+          gradle-version: '9.3.1'
 
       - name: Assemble Debug APK
         env:
@@ -106,6 +98,7 @@ jobs:
             gh release edit "$TAG" --title "AuraPlay 最新安装包 (Latest APK)" --notes "$NOTES"
           else
             gh release create "$TAG" dist/AuraPlay-debug.apk \
+              --target "${GITHUB_SHA}" \
               --title "AuraPlay 最新安装包 (Latest APK)" \
               --notes "$NOTES"
           fi
