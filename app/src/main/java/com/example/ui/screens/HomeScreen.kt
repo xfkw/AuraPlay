@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -83,6 +84,7 @@ fun HomeScreen(
     onManualScan: () -> Unit,
     onOpenAiAssistant: () -> Unit,
     onOpenCloudAccount: () -> Unit,
+    isCloudSignedIn: Boolean = true,
     onOpenFoldersSheet: () -> Unit,
     onOpenEqualizerSheet: () -> Unit,
     onOpenThemePicker: () -> Unit,
@@ -174,9 +176,9 @@ fun HomeScreen(
                         modifier = Modifier.testTag("home_cloud_account_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudDone,
-                            contentDescription = "云端同步与账号",
-                            tint = LuminousCyan,
+                            imageVector = if (isCloudSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.PhoneAndroid,
+                            contentDescription = if (isCloudSignedIn) "Google 云端同步与账号" else "本地模式 · 点击切换登录",
+                            tint = if (isCloudSignedIn) LuminousCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp)
                         )
                     }

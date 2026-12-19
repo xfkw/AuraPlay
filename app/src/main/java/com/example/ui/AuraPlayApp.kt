@@ -82,10 +82,12 @@ import com.example.ui.screens.PlaylistDetailTarget
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.viewmodel.CloudSyncViewModel
+import com.example.ui.viewmodel.CloudUiState
 import com.example.ui.viewmodel.GeminiAiViewModel
 import com.example.ui.viewmodel.LibraryViewModel
 import com.example.ui.viewmodel.NetworkAndToolsViewModel
 import com.example.ui.viewmodel.PlayerViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
 
 @Serializable data object HomeRoute
@@ -109,10 +111,15 @@ fun AuraPlayApp(
     libraryViewModel: LibraryViewModel,
     playerViewModel: PlayerViewModel,
     networkToolsViewModel: NetworkAndToolsViewModel,
-    cloudSyncViewModel: CloudSyncViewModel,
+    cloudSyncViewModel: CloudSyncViewModel?,
     geminiAiViewModel: GeminiAiViewModel,
+    isCloudSignedIn: Boolean,
+    isGoogleSigningIn: Boolean,
+    googleSignInError: String?,
     userDisplayName: String,
     userEmail: String,
+    onRequestGoogleSignIn: () -> Unit,
+    onSwitchToLocalMode: () -> Unit,
     onSignOut: () -> Unit,
     isInPipMode: Boolean,
     onRequestEnterPip: () -> Unit,
@@ -123,6 +130,7 @@ fun AuraPlayApp(
 
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val themeStyle by libraryViewModel.themeStyle.collectAsStateWithLifecycle()
+    val isMatchingMetadata by libraryViewModel.isMatchingMetadata.collectAsStateWithLifecycle()
     val playerState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val media3Player by playerViewModel.player.collectAsStateWithLifecycle()
     val eqState by playerViewModel.equalizerState.collectAsStateWithLifecycle()
@@ -138,10 +146,15 @@ fun AuraPlayApp(
     val conversionState by networkToolsViewModel.conversionState.collectAsStateWithLifecycle()
     val trimmerState by networkToolsViewModel.trimmerState.collectAsStateWithLifecycle()
 
-    val cloudFavoritesState by cloudSyncViewModel.favoritesState.collectAsStateWithLifecycle()
-    val cloudSourcesState by cloudSyncViewModel.sourcesState.collectAsStateWithLifecycle()
-    val cloudAiNotesState by cloudSyncViewModel.aiNotesState.collectAsStateWithLifecycle()
-    val isCloudSyncing by cloudSyncViewModel.isSyncing.collectAsStateWithLifecycle()
+    val emptyFavFlow = remember { MutableStateFlow<CloudUiState<List<com.example.firebase.CloudFavorite>>>(CloudUiState.Success(emptyList())) }
+    val emptySrcFlow = remember { MutableStateFlow<CloudUiState<List<com.example.firebase.CloudAudioSource>>>(CloudUiState.Success(emptyList())) }
+    val emptyNotesFlow = remember { MutableStateFlow<CloudUiState<List<com.example.firebase.AiMusicNote>>>(CloudUiState.Success(emptyList())) }
+    val emptySyncFlow = remember { MutableStateFlow(false) }
+
+    val cloudFavoritesState by (cloudSyncViewModel?.favoritesState ?: emptyFavFlow).collectAsStateWithLifecycle()
+    val cloudSourcesState by (cloudSyncViewModel?.sourcesState ?: emptySrcFlow).collectAsStateWithLifecycle()
+    val cloudAiNotesState by (cloudSyncViewModel?.aiNotesState ?: emptyNotesFlow).collectAsStateWithLifecycle()
+    val isCloudSyncing by (cloudSyncViewModel?.isSyncing ?: emptySyncFlow).collectAsStateWithLifecycle()
     val geminiAiState by geminiAiViewModel.uiState.collectAsStateWithLifecycle()
 
     var playlistDetailTarget by remember { mutableStateOf<PlaylistDetailTarget?>(null) }
@@ -165,6 +178,22 @@ fun AuraPlayApp(
     LaunchedEffect(Unit) {
         libraryViewModel.runAutoScanOnStartup()
         networkToolsViewModel.seedBuiltInSourcesIfNeeded()
+    }
+
+    // Automatically match missing cover art & synced LRC lyrics in the background when a track starts playing
+    LaunchedEffect(playerState.currentMedia?.uri) {
+        val current = playerState.currentMedia ?: return@LaunchedEffect
+        if (current.mediaType == MediaType.AUDIO &&
+            (current.thumbnailPath.isNullOrBlank() || current.lyricsText.isNullOrBlank())
+        ) {
+            libraryViewModel.matchOnlineCoverAndLyrics(
+                media = current,
+                silent = true,
+                forceRefresh = false
+            ) { thumb, lrc ->
+                playerViewModel.updateCurrentTrackMetadata(current.uri, thumb, lrc)
+            }
+        }
     }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
@@ -253,8 +282,8 @@ fun AuraPlayApp(
     LaunchedEffect(Unit) {
         networkToolsViewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
-    LaunchedEffect(Unit) {
-        cloudSyncViewModel.events.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    LaunchedEffect(cloudSyncViewModel) {
+        cloudSyncViewModel?.events?.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
     LaunchedEffect(Unit) {
         playerViewModel.openFullPlayerEvent.collect { type ->
@@ -457,6 +486,7 @@ fun AuraPlayApp(
                                     onManualScan = libraryViewModel::manualScanLocalMedia,
                                     onOpenAiAssistant = { showAiAssistantSheet = true },
                                     onOpenCloudAccount = { showCloudAccountSheet = true },
+                                    isCloudSignedIn = isCloudSignedIn,
                                     onOpenFoldersSheet = { showFoldersSheet = true },
                                     onOpenEqualizerSheet = { showEqualizerSheet = true },
                                     onOpenThemePicker = { showThemePickerSheet = true },
@@ -622,6 +652,18 @@ fun AuraPlayApp(
                                     onToggleShuffle = playerViewModel::toggleShuffle,
                                     onToggleFavorite = playerViewModel::toggleFavoriteCurrent,
                                     onOpenLyricsEditor = { showLyricsEditorSheet = true },
+                                    onAutoMatchMetadata = {
+                                        playerState.currentMedia?.let { cur ->
+                                            libraryViewModel.matchOnlineCoverAndLyrics(
+                                                media = cur,
+                                                silent = false,
+                                                forceRefresh = true
+                                            ) { thumb, lrc ->
+                                                playerViewModel.updateCurrentTrackMetadata(cur.uri, thumb, lrc)
+                                            }
+                                        }
+                                    },
+                                    isMatchingMetadata = isMatchingMetadata,
                                     onOpenCarModePreview = { manualCarModePreview = true },
                                     onOpenEqualizer = { showEqualizerSheet = true },
                                     onOpenSleepTimer = { showSleepTimerSheet = true },
@@ -714,6 +756,16 @@ fun AuraPlayApp(
             LyricsEditorSheet(
                 trackTitle = current.title,
                 initialLyrics = current.lyricsText.orEmpty(),
+                isMatchingOnline = isMatchingMetadata,
+                onAutoMatchOnline = {
+                    libraryViewModel.matchOnlineCoverAndLyrics(
+                        media = current,
+                        silent = false,
+                        forceRefresh = true
+                    ) { thumb, lrc ->
+                        playerViewModel.updateCurrentTrackMetadata(current.uri, thumb, lrc)
+                    }
+                },
                 onImportLrcFile = {
                     lrcPickerLauncher.launch(arrayOf("text/*", "application/octet-stream"))
                 },
@@ -860,29 +912,44 @@ fun AuraPlayApp(
         GeminiAiAssistantSheet(
             currentTrack = playerState.currentMedia,
             aiState = geminiAiState,
+            isCloudSignedIn = isCloudSignedIn,
             aiNotesState = cloudAiNotesState,
             onAnalyzeTrack = { geminiAiViewModel.analyzeTrack(playerState.currentMedia) },
             onAnalyzeLyrics = { geminiAiViewModel.analyzeLyrics(playerState.currentMedia) },
             onRecommendEq = { geminiAiViewModel.recommendEq(playerState.currentMedia) },
             onAskCustom = { prompt -> geminiAiViewModel.askCustomPrompt(prompt, playerState.currentMedia) },
-            onSaveNote = cloudSyncViewModel::saveAiNote,
-            onDeleteNote = cloudSyncViewModel::deleteAiNote,
+            onSaveNote = { title, type, prompt, resp ->
+                cloudSyncViewModel?.saveAiNote(title, type, prompt, resp)
+            },
+            onDeleteNote = { id -> cloudSyncViewModel?.deleteAiNote(id) },
+            onRequestGoogleSignIn = {
+                showAiAssistantSheet = false
+                onRequestGoogleSignIn()
+            },
             onDismiss = { showAiAssistantSheet = false }
         )
     }
 
     if (showCloudAccountSheet) {
         CloudAccountSheet(
+            isCloudSignedIn = isCloudSignedIn,
+            isGoogleSigningIn = isGoogleSigningIn,
+            googleSignInError = googleSignInError,
             userDisplayName = userDisplayName,
             userEmail = userEmail,
             isSyncing = isCloudSyncing,
             favoritesState = cloudFavoritesState,
             sourcesState = cloudSourcesState,
             aiNotesState = cloudAiNotesState,
-            onBackupFavorites = { cloudSyncViewModel.syncFavoritesToCloud(libraryState.favorites) },
-            onBackupSources = { cloudSyncViewModel.syncSourcesToCloud(customSources) },
-            onDeleteCloudFavorite = cloudSyncViewModel::deleteCloudFavorite,
-            onDeleteCloudSource = cloudSyncViewModel::deleteCloudSource,
+            onBackupFavorites = { cloudSyncViewModel?.syncFavoritesToCloud(libraryState.favorites) },
+            onBackupSources = { cloudSyncViewModel?.syncSourcesToCloud(customSources) },
+            onDeleteCloudFavorite = { id -> cloudSyncViewModel?.deleteCloudFavorite(id) },
+            onDeleteCloudSource = { id -> cloudSyncViewModel?.deleteCloudSource(id) },
+            onRequestGoogleSignIn = onRequestGoogleSignIn,
+            onSwitchToLocalMode = {
+                showCloudAccountSheet = false
+                onSwitchToLocalMode()
+            },
             onSignOut = {
                 showCloudAccountSheet = false
                 onSignOut()

@@ -76,6 +76,7 @@ class PlayerPreferences(private val context: Context) {
         val SHOW_VISUALIZER = booleanPreferencesKey("show_visualizer")
         val HAS_COMPLETED_INITIAL_SCAN = booleanPreferencesKey("has_completed_initial_scan")
         val HAS_SEEDED_BUILTIN_SOURCES = booleanPreferencesKey("has_seeded_builtin_sources")
+        val USE_LOCAL_MODE = booleanPreferencesKey("use_local_mode")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.playerDataStore.data.map { prefs ->
@@ -167,5 +168,13 @@ class PlayerPreferences(private val context: Context) {
 
     suspend fun setBuiltinSourcesSeeded(seeded: Boolean) {
         context.playerDataStore.edit { it[Keys.HAS_SEEDED_BUILTIN_SOURCES] = seeded }
+    }
+
+    val useLocalModeFlow: Flow<Boolean> = context.playerDataStore.data.map { prefs ->
+        prefs[Keys.USE_LOCAL_MODE] ?: false
+    }
+
+    suspend fun setUseLocalMode(enabled: Boolean) {
+        context.playerDataStore.edit { it[Keys.USE_LOCAL_MODE] = enabled }
     }
 }

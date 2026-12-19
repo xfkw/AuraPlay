@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1115,6 +1117,8 @@ fun ThemePickerSheet(
 fun LyricsEditorSheet(
     trackTitle: String,
     initialLyrics: String,
+    isMatchingOnline: Boolean = false,
+    onAutoMatchOnline: (() -> Unit)? = null,
     onImportLrcFile: () -> Unit,
     onSaveLyrics: (String) -> Unit,
     onDismiss: () -> Unit
@@ -1133,7 +1137,7 @@ fun LyricsEditorSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "管理同步歌词",
+                text = "管理同步歌词与封面",
                 style = MaterialTheme.typography.titleLarge
             )
             Text(
@@ -1143,6 +1147,34 @@ fun LyricsEditorSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (onAutoMatchOnline != null) {
+                Button(
+                    onClick = onAutoMatchOnline,
+                    enabled = !isMatchingOnline,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("auto_match_online_lyrics_btn")
+                ) {
+                    if (isMatchingOnline) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("正在在线匹配高清封面与 LRC 歌词…")
+                    } else {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("在线一键匹配高清封面与歌词")
+                    }
+                }
+            }
             FilledTonalButton(
                 onClick = onImportLrcFile,
                 modifier = Modifier

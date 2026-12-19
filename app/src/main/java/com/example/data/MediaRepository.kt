@@ -151,6 +151,10 @@ class MediaRepository(
         mediaDao.updateLyrics(mediaUri, lyricsText)
     }
 
+    suspend fun updateThumbnailPath(mediaUri: String, thumbnailPath: String?) {
+        mediaDao.updateThumbnailPath(mediaUri, thumbnailPath)
+    }
+
     suspend fun importLyricsFile(mediaUri: String, lrcUri: Uri): Boolean {
         val text = scanner.readTextUri(lrcUri) ?: return false
         mediaDao.updateLyrics(mediaUri, text)

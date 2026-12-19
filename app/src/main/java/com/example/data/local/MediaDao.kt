@@ -92,6 +92,9 @@ interface MediaDao {
     @Query("UPDATE media_items SET lyricsText = :lyrics WHERE uri = :uri")
     suspend fun updateLyrics(uri: String, lyrics: String?)
 
+    @Query("UPDATE media_items SET thumbnailPath = :thumbnailPath WHERE uri = :uri")
+    suspend fun updateThumbnailPath(uri: String, thumbnailPath: String?)
+
     @Query("UPDATE media_items SET lastPositionMs = :positionMs, lastPlayedAt = :playedAt WHERE uri = :uri")
     suspend fun updatePlaybackProgress(uri: String, positionMs: Long, playedAt: Long)
 

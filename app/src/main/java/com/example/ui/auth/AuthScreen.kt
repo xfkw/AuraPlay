@@ -22,10 +22,12 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +58,7 @@ import com.example.ui.theme.LuminousCyan
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
+    onContinueLocalMode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -102,11 +105,11 @@ fun AuthScreen(
                 .fillMaxWidth()
                 .widthIn(max = 460.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(80.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(
                         Brush.linearGradient(
@@ -122,7 +125,7 @@ fun AuthScreen(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(42.dp)
                 )
             }
 
@@ -136,7 +139,7 @@ fun AuthScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "登录 Google 账号以开启云端收藏同步与 Gemini AI 音乐助手",
+                    text = "支持「本地离线模式」与「Google 云端登录模式」，随时可自由切换",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -156,20 +159,20 @@ fun AuthScreen(
                     AuthFeatureRow(
                         icon = Icons.Rounded.CloudDone,
                         tint = LuminousCyan,
-                        title = "Firestore 云端同步",
+                        title = "Google 登录模式 · 云端同步",
                         subtitle = "跨设备安全同步你的收藏曲目、自定义音源与 AI 乐评笔记"
+                    )
+                    AuthFeatureRow(
+                        icon = Icons.Rounded.PhoneAndroid,
+                        tint = CinemaViolet,
+                        title = "本地离线模式 · 免登录即用",
+                        subtitle = "全部本地音视频播放、在线匹配封面歌词、车机模式与 AI 助手均可用"
                     )
                     AuthFeatureRow(
                         icon = Icons.Rounded.AutoAwesome,
                         tint = CinemaAmber,
-                        title = "Gemini AI 音乐助手",
-                        subtitle = "流式赏析歌曲风格、歌词意境翻译与专属 5 段 EQ 调音方案"
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Rounded.MusicNote,
-                        tint = CinemaViolet,
-                        title = "本地 + 车机沉浸播放",
-                        subtitle = "封面滑动取色、内置电台与 LX / MoeKoe 清单协议支持"
+                        title = "Gemini AI 音乐助手 + 自动配词配图",
+                        subtitle = "流式赏析风格、调音建议，支持 LRCLIB 同步歌词与高清专辑封面"
                     )
                 }
             }
@@ -190,48 +193,74 @@ fun AuthScreen(
                 }
             }
 
-            Button(
-                onClick = {
-                    errorMessage = null
-                    isSigningIn = true
-                    onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {
-                            isSigningIn = false
-                            onAuthSuccess()
-                        },
-                        onAuthError = { msg ->
-                            isSigningIn = false
-                            errorMessage = msg
-                        },
-                        scope = scope,
-                        onAuthCancelled = {
-                            isSigningIn = false
-                        }
-                    )
-                },
-                enabled = !isSigningIn && !isCheckingAuto,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("google_sign_in_button"),
-                shape = RoundedCornerShape(16.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (isSigningIn || isCheckingAuto) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(if (isCheckingAuto) "正在检查登录状态…" else "正在使用 Google 登录…")
-                } else {
-                    Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(20.dp))
+                Button(
+                    onClick = {
+                        errorMessage = null
+                        isSigningIn = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isSigningIn = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isSigningIn = false
+                                errorMessage = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = {
+                                isSigningIn = false
+                            }
+                        )
+                    },
+                    enabled = !isSigningIn && !isCheckingAuto,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("google_sign_in_button"),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    if (isSigningIn || isCheckingAuto) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(if (isCheckingAuto) "正在检查登录状态…" else "正在使用 Google 登录…")
+                    } else {
+                        Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("使用 Google 账号登录")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onContinueLocalMode,
+                    enabled = !isSigningIn,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("local_mode_button"),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("使用 Google 账号登录")
+                    Text("本地离线模式进入（无需登录）")
                 }
             }
+
+            Text(
+                text = "进入后可随时在首页右上角切换「本地模式」或「Google 登录模式」",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

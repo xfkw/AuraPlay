@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -140,6 +142,8 @@ fun AudioPlayerScreen(
     onToggleShuffle: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenLyricsEditor: () -> Unit,
+    onAutoMatchMetadata: () -> Unit = {},
+    isMatchingMetadata: Boolean = false,
     onOpenCarModePreview: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -370,6 +374,8 @@ fun AudioPlayerScreen(
                                 largeCarTypography = false,
                                 onSeekTo = onSeekTo,
                                 onOpenLyricsEditor = onOpenLyricsEditor,
+                                isMatchingOnline = isMatchingMetadata,
+                                onAutoMatchOnline = onAutoMatchMetadata,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(vertical = 8.dp)
@@ -448,6 +454,27 @@ fun AudioPlayerScreen(
                                 text = if (sleepTimerState.stopAtEndOfTrack) "播完停止" else formatDuration(sleepTimerState.remainingMs),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = CinemaAmber
+                            )
+                        }
+                    }
+                }
+                if (media.mediaType == MediaType.AUDIO) {
+                    IconButton(
+                        onClick = onAutoMatchMetadata,
+                        enabled = !isMatchingMetadata,
+                        modifier = Modifier.testTag("audio_auto_match_btn")
+                    ) {
+                        if (isMatchingMetadata) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = coverPalette.accentGlow,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "在线匹配封面与歌词",
+                                tint = coverPalette.accentGlow
                             )
                         }
                     }
@@ -764,7 +791,9 @@ fun AppleSyncedLyricsView(
     largeCarTypography: Boolean,
     onSeekTo: (Long) -> Unit,
     onOpenLyricsEditor: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isMatchingOnline: Boolean = false,
+    onAutoMatchOnline: (() -> Unit)? = null
 ) {
     if (lines.isEmpty()) {
         Box(
@@ -795,15 +824,42 @@ fun AppleSyncedLyricsView(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "放入与音频同名的 .lrc 文件会自动匹配，或手动导入 / 粘贴歌词",
+                        text = "支持在线自动匹配 LRCLIB 同步歌词与高清专辑封面，或导入本地 .lrc 文件",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.72f),
                         textAlign = TextAlign.Center
                     )
+                    if (onAutoMatchOnline != null) {
+                        FilledTonalButton(
+                            onClick = onAutoMatchOnline,
+                            enabled = !isMatchingOnline,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = accentColor.copy(alpha = 0.30f),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("empty_lyrics_auto_match_btn")
+                        ) {
+                            if (isMatchingOnline) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("正在匹配封面与歌词…")
+                            } else {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("在线匹配封面与歌词")
+                            }
+                        }
+                    }
                     FilledTonalButton(
                         onClick = onOpenLyricsEditor,
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color.White.copy(alpha = 0.18f),
+                            containerColor = Color.White.copy(alpha = 0.16f),
                             contentColor = Color.White
                         ),
                         modifier = Modifier

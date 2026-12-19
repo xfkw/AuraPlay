@@ -28,9 +28,11 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +73,7 @@ import com.example.ui.viewmodel.GeminiAiUiState
 fun GeminiAiAssistantSheet(
     currentTrack: MediaItemEntity?,
     aiState: GeminiAiUiState,
+    isCloudSignedIn: Boolean,
     aiNotesState: CloudUiState<List<AiMusicNote>>,
     onAnalyzeTrack: () -> Unit,
     onAnalyzeLyrics: () -> Unit,
@@ -78,6 +81,7 @@ fun GeminiAiAssistantSheet(
     onAskCustom: (String) -> Unit,
     onSaveNote: (trackTitle: String, promptType: String, promptText: String, responseText: String) -> Unit,
     onDeleteNote: (String) -> Unit,
+    onRequestGoogleSignIn: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var promptInput by remember { mutableStateOf("") }
@@ -264,23 +268,37 @@ fun GeminiAiAssistantSheet(
                                 text = aiState.text,
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            FilledTonalButton(
-                                onClick = {
-                                    onSaveNote(
-                                        aiState.trackTitle,
-                                        aiState.promptType,
-                                        aiState.promptText,
-                                        aiState.text
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("ai_save_note_btn")
-                            ) {
-                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("保存到云端 AI 笔记")
+                            if (isCloudSignedIn) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        onSaveNote(
+                                            aiState.trackTitle,
+                                            aiState.promptType,
+                                            aiState.promptText,
+                                            aiState.text
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("ai_save_note_btn")
+                                ) {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("保存到云端 AI 笔记")
+                                }
+                            } else {
+                                FilledTonalButton(
+                                    onClick = onRequestGoogleSignIn,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("ai_sign_in_to_save_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("登录 Google 账号以云端保存笔记")
+                                }
                             }
                         }
                     }
@@ -304,7 +322,25 @@ fun GeminiAiAssistantSheet(
 
             // Saved Cloud AI Notes
             Text("云端已保存的 AI 笔记", style = MaterialTheme.typography.titleMedium)
-            when (aiNotesState) {
+            if (!isCloudSignedIn) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "当前为本地离线模式，Gemini AI 赏析与调音均可直接使用；登录 Google 账号后可永久云端保存与跨设备同步 AI 笔记。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else when (aiNotesState) {
                 CloudUiState.Loading -> {
                     Text(
                         "正在加载云端笔记…",
@@ -376,6 +412,9 @@ fun GeminiAiAssistantSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudAccountSheet(
+    isCloudSignedIn: Boolean,
+    isGoogleSigningIn: Boolean,
+    googleSignInError: String?,
     userDisplayName: String,
     userEmail: String,
     isSyncing: Boolean,
@@ -386,6 +425,8 @@ fun CloudAccountSheet(
     onBackupSources: () -> Unit,
     onDeleteCloudFavorite: (String) -> Unit,
     onDeleteCloudSource: (String) -> Unit,
+    onRequestGoogleSignIn: () -> Unit,
+    onSwitchToLocalMode: () -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -406,171 +447,289 @@ fun CloudAccountSheet(
                 .testTag("cloud_account_sheet"),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center
+            if (!isCloudSignedIn) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(CinemaViolet.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.PhoneAndroid,
+                            contentDescription = null,
+                            tint = CinemaViolet,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "本地离线模式",
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "所有数据仅保存在本机，无需登录即可完整使用播放器",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = userDisplayName.ifBlank { "Google 用户" },
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = userEmail.ifBlank { "已连接 Firebase 云端同步" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("切换为 Google 登录模式后可获得：", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "• 云端同步收藏歌单与自定义第三方音源\n• 跨设备永久保存 Gemini AI 音乐赏析笔记\n• 随时可再切回本地模式，不影响本地媒体库",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Icon(
-                    Icons.Rounded.CloudDone,
-                    contentDescription = "已同步",
-                    tint = LuminousCyan
-                )
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CloudStatPill("云端收藏", "$favCount", LuminousCyan, Modifier.weight(1f))
-                CloudStatPill("云端音源", "$srcCount", CinemaAmber, Modifier.weight(1f))
-                CloudStatPill("AI 笔记", "$noteCount", CinemaViolet, Modifier.weight(1f))
-            }
+                if (!googleSignInError.isNullOrBlank()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = googleSignInError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
                 Button(
-                    onClick = onBackupFavorites,
-                    enabled = !isSyncing,
+                    onClick = onRequestGoogleSignIn,
+                    enabled = !isGoogleSigningIn,
                     modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("cloud_backup_favorites_btn")
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("switch_to_google_mode_btn"),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("同步收藏")
+                    if (isGoogleSigningIn) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("正在登录 Google 账号…")
+                    } else {
+                        Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("切换为 Google 登录模式")
+                    }
                 }
+
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("return_to_auth_mode_picker_btn")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("返回启动模式选择页")
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = userDisplayName.ifBlank { "Google 用户" },
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = userEmail.ifBlank { "已连接 Firebase 云端同步" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        Icons.Rounded.CloudDone,
+                        contentDescription = "已同步",
+                        tint = LuminousCyan
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CloudStatPill("云端收藏", "$favCount", LuminousCyan, Modifier.weight(1f))
+                    CloudStatPill("云端音源", "$srcCount", CinemaAmber, Modifier.weight(1f))
+                    CloudStatPill("AI 笔记", "$noteCount", CinemaViolet, Modifier.weight(1f))
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onBackupFavorites,
+                        enabled = !isSyncing,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("cloud_backup_favorites_btn")
+                    ) {
+                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("同步收藏")
+                    }
+                    FilledTonalButton(
+                        onClick = onBackupSources,
+                        enabled = !isSyncing,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("cloud_backup_sources_btn")
+                    ) {
+                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("同步音源")
+                    }
+                }
+
+                if (favoritesState is CloudUiState.Success && favoritesState.data.isNotEmpty()) {
+                    Text("云端收藏列表", style = MaterialTheme.typography.titleMedium)
+                    favoritesState.data.take(6).forEach { fav ->
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        fav.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${fav.artist.ifBlank { "未知歌手" }} • ${fav.sourceLabel}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteCloudFavorite(fav.id) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除云端收藏")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (sourcesState is CloudUiState.Success && sourcesState.data.isNotEmpty()) {
+                    Text("云端音源配置", style = MaterialTheme.typography.titleMedium)
+                    sourcesState.data.take(6).forEach { src ->
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        src.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${src.sourceType} • ${src.endpointUrl}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteCloudSource(src.id) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除云端音源")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 FilledTonalButton(
-                    onClick = onBackupSources,
-                    enabled = !isSyncing,
+                    onClick = onSwitchToLocalMode,
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("cloud_backup_sources_btn")
+                        .testTag("switch_to_local_mode_btn")
                 ) {
-                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("同步音源")
+                    Text("切换为本地离线模式")
                 }
-            }
 
-            if (favoritesState is CloudUiState.Success && favoritesState.data.isNotEmpty()) {
-                Text("云端收藏列表", style = MaterialTheme.typography.titleMedium)
-                favoritesState.data.take(6).forEach { fav ->
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    fav.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "${fav.artist.ifBlank { "未知歌手" }} • ${fav.sourceLabel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(onClick = { onDeleteCloudFavorite(fav.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除云端收藏")
-                            }
-                        }
-                    }
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("cloud_sign_out_btn")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("退出 Google 账号")
                 }
-            }
-
-            if (sourcesState is CloudUiState.Success && sourcesState.data.isNotEmpty()) {
-                Text("云端音源配置", style = MaterialTheme.typography.titleMedium)
-                sourcesState.data.take(6).forEach { src ->
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    src.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "${src.sourceType} • ${src.endpointUrl}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(onClick = { onDeleteCloudSource(src.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除云端音源")
-                            }
-                        }
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = onSignOut,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("cloud_sign_out_btn")
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("退出 Google 账号")
             }
         }
     }

@@ -86,6 +86,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val _selectedFolderFilter = MutableStateFlow<String?>(null)
     private val _isScanning = MutableStateFlow(false)
     private val _scannedCount = MutableStateFlow(0)
+    private val _isMatchingMetadata = MutableStateFlow(false)
+    val isMatchingMetadata: StateFlow<Boolean> = _isMatchingMetadata.asStateFlow()
+    private val autoMatchedUris = mutableSetOf<String>()
     private var startupScanDone = false
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -97,6 +100,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = AppThemeStyle.APPLE_DARK
+        )
+
+    val useLocalMode: StateFlow<Boolean> = preferences.useLocalModeFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = false
         )
 
     val uiState: StateFlow<LibraryUiState> = combine(
@@ -240,6 +250,80 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 repository.updateLyrics(mediaUri, text)
                 _events.tryEmit("歌词导入成功")
                 onResult(text)
+            }
+        }
+    }
+
+    fun setUseLocalMode(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setUseLocalMode(enabled)
+        }
+    }
+
+    fun matchOnlineCoverAndLyrics(
+        media: MediaItemEntity,
+        silent: Boolean = false,
+        forceRefresh: Boolean = false,
+        onMatched: (thumbnailPath: String?, lyricsText: String?) -> Unit = { _, _ -> }
+    ) {
+        if (media.mediaType != MediaType.AUDIO) {
+            if (!silent) _events.tryEmit("仅支持为音频曲目在线匹配封面与歌词")
+            return
+        }
+        val isLiveRadio = media.durationMs <= 0L &&
+            (media.uri.startsWith("http://", ignoreCase = true) || media.uri.startsWith("https://", ignoreCase = true))
+        if (isLiveRadio) {
+            if (!silent) _events.tryEmit("在线电台直播流暂不支持按曲目匹配歌词")
+            return
+        }
+
+        val needCover = forceRefresh || media.thumbnailPath.isNullOrBlank()
+        val needLyrics = forceRefresh || media.lyricsText.isNullOrBlank()
+        if (!needCover && !needLyrics) {
+            if (!silent) _events.tryEmit("当前歌曲已有封面与歌词")
+            return
+        }
+
+        if (silent && autoMatchedUris.contains(media.uri)) return
+        autoMatchedUris.add(media.uri)
+        if (_isMatchingMetadata.value && !silent) return
+
+        viewModelScope.launch {
+            if (!silent) _isMatchingMetadata.value = true
+            try {
+                val result = app.onlineMetadataMatcher.matchCoverAndLyrics(
+                    rawTitle = media.title,
+                    rawArtist = media.artist,
+                    rawAlbum = media.album,
+                    durationMs = media.durationMs,
+                    cacheKey = media.uri,
+                    needCover = needCover,
+                    needLyrics = needLyrics
+                )
+                if (result.matchedCover && !result.thumbnailPath.isNullOrBlank()) {
+                    repository.updateThumbnailPath(media.uri, result.thumbnailPath)
+                }
+                if (result.matchedLyrics && !result.lyricsText.isNullOrBlank()) {
+                    repository.updateLyrics(media.uri, result.lyricsText)
+                }
+                if (result.matchedCover || result.matchedLyrics) {
+                    onMatched(result.thumbnailPath, result.lyricsText)
+                }
+                if (!silent) {
+                    val msg = when {
+                        result.matchedCover && result.matchedLyrics -> "已自动匹配高清封面与同步歌词"
+                        result.matchedCover -> "已自动匹配高清专辑封面"
+                        result.matchedLyrics -> "已自动匹配在线歌词"
+                        else -> "暂未找到匹配的在线封面或歌词，可手动导入 .lrc 文件"
+                    }
+                    _events.tryEmit(msg)
+                }
+            } catch (_: Exception) {
+                if (!silent) {
+                    _events.tryEmit("在线匹配失败，请检查网络连接后重试")
+                }
+            } finally {
+                if (!silent) _isMatchingMetadata.value = false
             }
         }
     }
@@ -859,6 +943,38 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             repository.updateLyrics(current.uri, normalized)
+        }
+    }
+
+    fun updateCurrentTrackMetadata(uri: String, thumbnailPath: String?, lyricsText: String?) {
+        val newThumb = thumbnailPath?.takeIf { it.isNotBlank() }
+        val newLyrics = lyricsText?.takeIf { it.isNotBlank() }
+        if (newThumb == null && newLyrics == null) return
+        _uiState.update { state ->
+            val updatedQueue = state.queue.map { item ->
+                if (item.uri == uri) {
+                    item.copy(
+                        thumbnailPath = newThumb ?: item.thumbnailPath,
+                        lyricsText = newLyrics ?: item.lyricsText
+                    )
+                } else {
+                    item
+                }
+            }
+            val updatedCurrent = state.currentMedia?.let { cur ->
+                if (cur.uri == uri) {
+                    cur.copy(
+                        thumbnailPath = newThumb ?: cur.thumbnailPath,
+                        lyricsText = newLyrics ?: cur.lyricsText
+                    )
+                } else {
+                    cur
+                }
+            }
+            state.copy(
+                currentMedia = updatedCurrent,
+                queue = updatedQueue
+            )
         }
     }
 

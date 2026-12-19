@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.local.MediaType
 import com.example.firebase.CloudMediaRepository
 import com.example.firebase.configureAppCheck
+import com.example.firebase.onGoogleSignInClicked
 import com.example.firebase.signOutGoogle
 import com.example.ui.AuraPlayApp
 import com.example.ui.auth.AuthScreen
@@ -122,7 +123,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            val useLocalMode by libraryViewModel.useLocalMode.collectAsStateWithLifecycle()
             var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+            var isGoogleSigningIn by remember { mutableStateOf(false) }
+            var googleSignInError by remember { mutableStateOf<String?>(null) }
+
             DisposableEffect(Unit) {
                 val authListener = FirebaseAuth.AuthStateListener { auth ->
                     currentUser = auth.currentUser
@@ -131,53 +136,136 @@ class MainActivity : ComponentActivity() {
                 onDispose { Firebase.auth.removeAuthStateListener(authListener) }
             }
 
-            val signOutScope = rememberCoroutineScope()
+            val authScope = rememberCoroutineScope()
             val credentialManager = remember { CredentialManager.create(this) }
 
             AuraPlayTheme(themeStyle = themeStyle) {
                 val signedInUser = currentUser
-                if (signedInUser == null) {
-                    AuthScreen(
-                        onAuthSuccess = { currentUser = Firebase.auth.currentUser }
-                    )
-                } else {
-                    val uid = signedInUser.uid
-                    key(uid) {
-                        val cloudSyncViewModel: CloudSyncViewModel = viewModel(
-                            key = "cloud_$uid",
-                            factory = viewModelFactory {
-                                initializer {
-                                    CloudSyncViewModel(
-                                        repository = CloudMediaRepository(applicationContext),
-                                        currentUserId = uid
-                                    )
+                when {
+                    signedInUser != null -> {
+                        val uid = signedInUser.uid
+                        key(uid) {
+                            val cloudSyncViewModel: CloudSyncViewModel = viewModel(
+                                key = "cloud_$uid",
+                                factory = viewModelFactory {
+                                    initializer {
+                                        CloudSyncViewModel(
+                                            repository = CloudMediaRepository(applicationContext),
+                                            currentUserId = uid
+                                        )
+                                    }
                                 }
-                            }
-                        )
-                        val geminiAiViewModel: GeminiAiViewModel = viewModel(
-                            key = "ai_$uid",
-                            factory = viewModelFactory {
-                                initializer { GeminiAiViewModel() }
-                            }
-                        )
-                        AuraPlayApp(
-                            libraryViewModel = libraryViewModel,
-                            playerViewModel = playerViewModel,
-                            networkToolsViewModel = networkToolsViewModel,
-                            cloudSyncViewModel = cloudSyncViewModel,
-                            geminiAiViewModel = geminiAiViewModel,
-                            userDisplayName = signedInUser.displayName.orEmpty(),
-                            userEmail = signedInUser.email.orEmpty(),
-                            onSignOut = {
-                                signOutGoogle(
-                                    credentialManager = credentialManager,
-                                    scope = signOutScope,
-                                    onSignOutComplete = { currentUser = null }
-                                )
+                            )
+                            val geminiAiViewModel: GeminiAiViewModel = viewModel(
+                                key = "ai_$uid",
+                                factory = viewModelFactory {
+                                    initializer { GeminiAiViewModel() }
+                                }
+                            )
+                            AuraPlayApp(
+                                libraryViewModel = libraryViewModel,
+                                playerViewModel = playerViewModel,
+                                networkToolsViewModel = networkToolsViewModel,
+                                cloudSyncViewModel = cloudSyncViewModel,
+                                geminiAiViewModel = geminiAiViewModel,
+                                isCloudSignedIn = true,
+                                isGoogleSigningIn = false,
+                                googleSignInError = null,
+                                userDisplayName = signedInUser.displayName.orEmpty(),
+                                userEmail = signedInUser.email.orEmpty(),
+                                onRequestGoogleSignIn = {},
+                                onSwitchToLocalMode = {
+                                    signOutGoogle(
+                                        credentialManager = credentialManager,
+                                        scope = authScope,
+                                        onSignOutComplete = {
+                                            libraryViewModel.setUseLocalMode(true)
+                                            currentUser = null
+                                        }
+                                    )
+                                },
+                                onSignOut = {
+                                    signOutGoogle(
+                                        credentialManager = credentialManager,
+                                        scope = authScope,
+                                        onSignOutComplete = {
+                                            libraryViewModel.setUseLocalMode(false)
+                                            currentUser = null
+                                        }
+                                    )
+                                },
+                                isInPipMode = isInPipModeState,
+                                onRequestEnterPip = { enterVideoPip() },
+                                onVideoScreenStateChanged = { onVideo -> isOnVideoScreen = onVideo }
+                            )
+                        }
+                    }
+
+                    useLocalMode -> {
+                        // Local Mode: ZERO Firestore instantiation or listeners; Gemini AI uses App Check (no sign-in required)
+                        key("local_mode") {
+                            val geminiAiViewModel: GeminiAiViewModel = viewModel(
+                                key = "ai_local_mode",
+                                factory = viewModelFactory {
+                                    initializer { GeminiAiViewModel() }
+                                }
+                            )
+                            AuraPlayApp(
+                                libraryViewModel = libraryViewModel,
+                                playerViewModel = playerViewModel,
+                                networkToolsViewModel = networkToolsViewModel,
+                                cloudSyncViewModel = null,
+                                geminiAiViewModel = geminiAiViewModel,
+                                isCloudSignedIn = false,
+                                isGoogleSigningIn = isGoogleSigningIn,
+                                googleSignInError = googleSignInError,
+                                userDisplayName = "",
+                                userEmail = "",
+                                onRequestGoogleSignIn = {
+                                    if (!isGoogleSigningIn) {
+                                        googleSignInError = null
+                                        isGoogleSigningIn = true
+                                        onGoogleSignInClicked(
+                                            context = this@MainActivity,
+                                            credentialManager = credentialManager,
+                                            onAuthSuccess = {
+                                                isGoogleSigningIn = false
+                                                googleSignInError = null
+                                                libraryViewModel.setUseLocalMode(false)
+                                                currentUser = Firebase.auth.currentUser
+                                            },
+                                            onAuthError = { msg ->
+                                                isGoogleSigningIn = false
+                                                googleSignInError = msg
+                                            },
+                                            scope = authScope,
+                                            onAuthCancelled = {
+                                                isGoogleSigningIn = false
+                                            }
+                                        )
+                                    }
+                                },
+                                onSwitchToLocalMode = {},
+                                onSignOut = {
+                                    googleSignInError = null
+                                    libraryViewModel.setUseLocalMode(false)
+                                },
+                                isInPipMode = isInPipModeState,
+                                onRequestEnterPip = { enterVideoPip() },
+                                onVideoScreenStateChanged = { onVideo -> isOnVideoScreen = onVideo }
+                            )
+                        }
+                    }
+
+                    else -> {
+                        AuthScreen(
+                            onAuthSuccess = {
+                                libraryViewModel.setUseLocalMode(false)
+                                currentUser = Firebase.auth.currentUser
                             },
-                            isInPipMode = isInPipModeState,
-                            onRequestEnterPip = { enterVideoPip() },
-                            onVideoScreenStateChanged = { onVideo -> isOnVideoScreen = onVideo }
+                            onContinueLocalMode = {
+                                libraryViewModel.setUseLocalMode(true)
+                            }
                         )
                     }
                 }
