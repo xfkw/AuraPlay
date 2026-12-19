@@ -80,6 +80,8 @@ class PlayerPreferences(private val context: Context) {
         val USE_LOCAL_MODE = booleanPreferencesKey("use_local_mode")
         val GITHUB_REPO_URL = stringPreferencesKey("github_repo_url")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val USE_GITHUB_MIRROR = booleanPreferencesKey("use_github_mirror")
+        val ENCRYPTED_GITHUB_TOKEN = stringPreferencesKey("encrypted_github_token")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.playerDataStore.data.map { prefs ->
@@ -196,5 +198,21 @@ class PlayerPreferences(private val context: Context) {
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
         context.playerDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    val useGithubMirrorFlow: Flow<Boolean> = context.playerDataStore.data.map { prefs ->
+        prefs[Keys.USE_GITHUB_MIRROR] ?: true
+    }
+
+    suspend fun setUseGithubMirror(enabled: Boolean) {
+        context.playerDataStore.edit { it[Keys.USE_GITHUB_MIRROR] = enabled }
+    }
+
+    val encryptedGithubTokenFlow: Flow<String> = context.playerDataStore.data.map { prefs ->
+        prefs[Keys.ENCRYPTED_GITHUB_TOKEN] ?: ""
+    }
+
+    suspend fun setEncryptedGithubToken(encryptedToken: String) {
+        context.playerDataStore.edit { it[Keys.ENCRYPTED_GITHUB_TOKEN] = encryptedToken }
     }
 }

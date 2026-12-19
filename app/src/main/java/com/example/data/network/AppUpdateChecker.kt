@@ -14,6 +14,7 @@ data class GitHubRepoRef(
 ) {
     val htmlUrl: String get() = "https://github.com/$owner/$repo"
     val releasesPageUrl: String get() = "https://github.com/$owner/$repo/releases"
+    val latestReleaseUrl: String get() = "https://github.com/$owner/$repo/releases/latest"
     val issuesPageUrl: String get() = "https://github.com/$owner/$repo/issues"
     val apiReleasesUrl: String get() = "https://api.github.com/repos/$owner/$repo/releases?per_page=10"
 }
@@ -29,7 +30,8 @@ data class GitHubReleaseInfo(
     val apkSizeBytes: Long,
     val remoteVersionCode: Int?,
     val isNewerVersion: Boolean,
-    val isRollingLatestTag: Boolean
+    val isRollingLatestTag: Boolean,
+    val resolvedViaFallback: Boolean = false
 )
 
 sealed interface AppUpdateCheckState {
@@ -41,78 +43,251 @@ sealed interface AppUpdateCheckState {
 }
 
 /**
- * Policy-compliant online update checker backed by GitHub Releases API.
- * Compares semantic version tags (e.g. v5.0) and optional Build codes accurately,
- * and opens the release/APK URL in the system browser via standard Intent.
+ * Policy-compliant, resilient online update checker backed by GitHub Releases.
+ *
+ * Resolution chain:
+ * 1. GitHub Releases REST API (supports optional read-only Token for private repos).
+ * 2. Zero-rate-limit Web Redirect fallback (github.com/{owner}/{repo}/releases/latest + expanded_assets).
+ * 3. Mirror proxy fallback (for regions where direct GitHub access times out).
+ *
+ * Downloads open in the user's browser via standard Intent (no REQUEST_INSTALL_PACKAGES).
  */
 class AppUpdateChecker {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(18, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(22, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     suspend fun checkLatestRelease(
         repoUrlOrSlug: String,
         currentVersionName: String,
-        currentVersionCode: Int = 0
+        currentVersionCode: Int = 0,
+        githubToken: String? = null,
+        allowMirrorFallback: Boolean = true
     ): Result<GitHubReleaseInfo?> = withContext(Dispatchers.IO) {
         val repoRef = parseGitHubRepo(repoUrlOrSlug)
             ?: return@withContext Result.failure(
                 IllegalArgumentException("仓库地址格式不正确，请填写如 https://github.com/用户名/仓库名 或 用户名/仓库名")
             )
 
-        runCatching {
-            val request = Request.Builder()
-                .url(repoRef.apiReleasesUrl)
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "AuraPlay-Android/$currentVersionName")
-                .get()
-                .build()
+        val cleanToken = githubToken?.trim()?.takeIf { it.isNotBlank() }
 
-            client.newCall(request).execute().use { response ->
-                when (response.code) {
-                    404 -> throw IllegalStateException("未找到该 GitHub 仓库或仓库为私有，请确认地址是否正确且为公开仓库")
-                    403 -> throw IllegalStateException("GitHub API 访问频率暂时受限，请稍后再试或直接打开 Releases 页面查看")
-                }
-                if (!response.isSuccessful) {
-                    throw IllegalStateException("检查更新失败（HTTP ${response.code}），请稍后重试")
-                }
+        // Tier 1: GitHub Releases REST API
+        val apiOutcome = runCatching {
+            fetchViaRestApi(repoRef, currentVersionName, currentVersionCode, cleanToken)
+        }
+        if (apiOutcome.isSuccess) {
+            return@withContext apiOutcome
+        }
 
-                val body = response.body?.string().orEmpty()
-                val releases = JSONArray(body)
-                if (releases.length() == 0) {
-                    return@use null
-                }
+        val apiException = apiOutcome.exceptionOrNull()
+        val isExplicitPrivateOrNotFound = apiException is RepoNotFoundOrPrivateException
 
-                val candidates = buildList {
-                    for (i in 0 until releases.length()) {
-                        val obj = releases.optJSONObject(i) ?: continue
-                        if (!obj.optBoolean("draft", false)) {
-                            add(parseReleaseObject(obj, repoRef, currentVersionName, currentVersionCode))
-                        }
+        // Tier 2: Direct GitHub Web Redirect fallback (bypasses api.github.com 403 rate limits)
+        if (!isExplicitPrivateOrNotFound) {
+            val webOutcome = runCatching {
+                fetchViaWebLatest(
+                    repoRef = repoRef,
+                    currentVersionName = currentVersionName,
+                    currentVersionCode = currentVersionCode,
+                    mirrorPrefix = null
+                )
+            }
+            if (webOutcome.isSuccess && webOutcome.getOrNull() != null) {
+                return@withContext webOutcome
+            }
+
+            // Tier 3: China-friendly mirror proxy fallback when direct GitHub is unreachable
+            if (allowMirrorFallback) {
+                for (mirror in WEB_FALLBACK_MIRRORS) {
+                    val mirrorOutcome = runCatching {
+                        fetchViaWebLatest(
+                            repoRef = repoRef,
+                            currentVersionName = currentVersionName,
+                            currentVersionCode = currentVersionCode,
+                            mirrorPrefix = mirror
+                        )
                     }
-                }
-                if (candidates.isEmpty()) return@use null
-
-                // Prefer versioned releases (e.g., v5.0, v6.0) over legacy rolling tags (latest-apk).
-                val versioned = candidates.filterNot { it.isRollingLatestTag }
-                if (versioned.isNotEmpty()) {
-                    versioned.maxWithOrNull(
-                        compareBy<GitHubReleaseInfo> { it.apkDownloadUrl != null }
-                            .thenComparator { a, b ->
-                                val semverCmp = compareSemanticVersions(a.tagName, b.tagName)
-                                if (semverCmp != 0) semverCmp
-                                else (a.remoteVersionCode ?: 0).compareTo(b.remoteVersionCode ?: 0)
-                            }
-                    )
-                } else {
-                    candidates.first()
+                    if (mirrorOutcome.isSuccess && mirrorOutcome.getOrNull() != null) {
+                        return@withContext mirrorOutcome
+                    }
                 }
             }
         }
+
+        val friendlyMessage = when {
+            isExplicitPrivateOrNotFound ->
+                "无法读取该仓库 Release（HTTP 404）：请确认仓库地址正确且为「公开仓库」；若是私有仓库，请在下方填入 GitHub 只读 Token。"
+            apiException?.message?.contains("403") == true ->
+                "GitHub API 访问受限且备用通道超时，请稍后重试，或点击下方「Releases 安装包」在浏览器直接查看。"
+            else ->
+                "连接 GitHub 检查更新超时或失败（${apiException?.javaClass?.simpleName ?: "网络错误"}）。请检查网络或开启「国内加速线路」后重试。"
+        }
+        Result.failure(IllegalStateException(friendlyMessage, apiException))
+    }
+
+    private fun fetchViaRestApi(
+        repoRef: GitHubRepoRef,
+        currentVersionName: String,
+        currentVersionCode: Int,
+        token: String?
+    ): GitHubReleaseInfo? {
+        val builder = Request.Builder()
+            .url(repoRef.apiReleasesUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "AuraPlay-Android/$currentVersionName")
+            .get()
+
+        if (!token.isNullOrBlank()) {
+            builder.header("Authorization", "Bearer $token")
+        }
+
+        client.newCall(builder.build()).execute().use { response ->
+            when (response.code) {
+                404 -> throw RepoNotFoundOrPrivateException("HTTP 404")
+                401 -> throw IllegalStateException("GitHub Token 无效或已过期（HTTP 401），请重新检查或清空 Token")
+                403 -> throw IllegalStateException("GitHub API 限流（HTTP 403）")
+            }
+            if (!response.isSuccessful) {
+                throw IllegalStateException("HTTP ${response.code}")
+            }
+
+            val body = response.body?.string().orEmpty()
+            val releases = JSONArray(body)
+            if (releases.length() == 0) return null
+
+            val candidates = buildList {
+                for (i in 0 until releases.length()) {
+                    val obj = releases.optJSONObject(i) ?: continue
+                    if (!obj.optBoolean("draft", false)) {
+                        add(parseReleaseObject(obj, repoRef, currentVersionName, currentVersionCode))
+                    }
+                }
+            }
+            if (candidates.isEmpty()) return null
+
+            val versioned = candidates.filterNot { it.isRollingLatestTag }
+            return if (versioned.isNotEmpty()) {
+                versioned.maxWithOrNull(
+                    compareBy<GitHubReleaseInfo> { it.apkDownloadUrl != null }
+                        .thenComparator { a, b ->
+                            val semverCmp = compareSemanticVersions(a.tagName, b.tagName)
+                            if (semverCmp != 0) semverCmp
+                            else (a.remoteVersionCode ?: 0).compareTo(b.remoteVersionCode ?: 0)
+                        }
+                )
+            } else {
+                candidates.first()
+            }
+        }
+    }
+
+    /**
+     * Fetches https://github.com/{owner}/{repo}/releases/latest (directly or via mirror)
+     * to resolve the latest tag without touching api.github.com rate limits.
+     */
+    private fun fetchViaWebLatest(
+        repoRef: GitHubRepoRef,
+        currentVersionName: String,
+        currentVersionCode: Int,
+        mirrorPrefix: String?
+    ): GitHubReleaseInfo? {
+        val latestUrl = wrapWithMirror(repoRef.latestReleaseUrl, mirrorPrefix)
+        val request = Request.Builder()
+            .url(latestUrl)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AuraPlay/$currentVersionName")
+            .header("Accept", "text/html,application/xhtml+xml")
+            .get()
+            .build()
+
+        var resolvedTag: String? = null
+        var titleText = ""
+        var htmlBody = ""
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val finalUrl = response.request.url.toString()
+            resolvedTag = TAG_FROM_URL_REGEX.find(finalUrl)?.groupValues?.getOrNull(1)
+            htmlBody = response.body?.string().orEmpty()
+            if (resolvedTag.isNullOrBlank()) {
+                resolvedTag = TAG_FROM_HTML_REGEX.find(htmlBody)?.groupValues?.getOrNull(1)
+            }
+            titleText = HTML_TITLE_REGEX.find(htmlBody)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        }
+
+        val tagName = resolvedTag?.trim()?.takeIf { it.isNotBlank() } ?: return null
+
+        // Try fetching expanded_assets fragment to discover the exact .apk file name
+        var apkDownloadUrl: String? = null
+        var apkFileName: String? = null
+
+        val expandedUrl = wrapWithMirror(
+            "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/expanded_assets/$tagName",
+            mirrorPrefix
+        )
+        runCatching {
+            val assetsReq = Request.Builder()
+                .url(expandedUrl)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AuraPlay/$currentVersionName")
+                .get()
+                .build()
+            client.newCall(assetsReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val assetsHtml = resp.body?.string().orEmpty()
+                    val apkMatches = APK_HREF_REGEX.findAll(assetsHtml).toList()
+                    val preferred = apkMatches.firstOrNull { !it.value.contains("debug", ignoreCase = true) }
+                        ?: apkMatches.firstOrNull()
+                    if (preferred != null) {
+                        val relPath = preferred.groupValues[1]
+                        apkDownloadUrl = if (relPath.startsWith("http")) relPath else "https://github.com$relPath"
+                        apkFileName = relPath.substringAfterLast('/')
+                    }
+                }
+            }
+        }
+
+        // Fallback: guess conventional AuraPlay-vX.Y.apk download link if expanded_assets didn't return HTML
+        if (apkDownloadUrl == null) {
+            val normalizedVersion = tagName.removePrefix("v").removePrefix("V")
+            val guessedFile = if (tagName.equals("latest-apk", ignoreCase = true)) {
+                "AuraPlay-debug.apk"
+            } else {
+                "AuraPlay-v$normalizedVersion.apk"
+            }
+            apkFileName = guessedFile
+            apkDownloadUrl = "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/download/$tagName/$guessedFile"
+        }
+
+        val isRollingLatest = tagName.equals("latest-apk", ignoreCase = true) ||
+            tagName.equals("latest", ignoreCase = true)
+        val remoteVersionCode = extractBuildCode(titleText) ?: extractBuildCode(htmlBody)
+        val isNewer = computeIsNewer(
+            tagName = tagName,
+            currentVersionName = currentVersionName,
+            remoteVersionCode = remoteVersionCode,
+            currentVersionCode = currentVersionCode,
+            isRollingLatest = isRollingLatest
+        )
+
+        return GitHubReleaseInfo(
+            tagName = tagName,
+            releaseName = titleText.substringBefore("·").trim().ifBlank { "AuraPlay $tagName" },
+            publishedAt = "",
+            changelog = "已通过 GitHub Releases 备用通道检测到版本 $tagName，点击下方按钮即可跳转浏览器下载安装包。",
+            releaseHtmlUrl = "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/tag/$tagName",
+            apkDownloadUrl = apkDownloadUrl,
+            apkFileName = apkFileName,
+            apkSizeBytes = 0L,
+            remoteVersionCode = remoteVersionCode,
+            isNewerVersion = isNewer,
+            isRollingLatestTag = isRollingLatest,
+            resolvedViaFallback = true
+        )
     }
 
     private fun parseReleaseObject(
@@ -162,18 +337,13 @@ class AppUpdateChecker {
         val isRollingLatest = tagName.equals("latest-apk", ignoreCase = true) ||
             tagName.equals("latest", ignoreCase = true)
         val remoteVersionCode = extractBuildCode(name) ?: extractBuildCode(changelog)
-
-        val isNewer = if (isRollingLatest) {
-            true
-        } else {
-            val semverDiff = compareSemanticVersions(tagName, currentVersionName)
-            when {
-                semverDiff > 0 -> true
-                semverDiff < 0 -> false
-                remoteVersionCode != null && currentVersionCode > 0 -> remoteVersionCode > currentVersionCode
-                else -> false
-            }
-        }
+        val isNewer = computeIsNewer(
+            tagName = tagName,
+            currentVersionName = currentVersionName,
+            remoteVersionCode = remoteVersionCode,
+            currentVersionCode = currentVersionCode,
+            isRollingLatest = isRollingLatest
+        )
 
         return GitHubReleaseInfo(
             tagName = tagName,
@@ -186,17 +356,60 @@ class AppUpdateChecker {
             apkSizeBytes = apkSize,
             remoteVersionCode = remoteVersionCode,
             isNewerVersion = isNewer,
-            isRollingLatestTag = isRollingLatest
+            isRollingLatestTag = isRollingLatest,
+            resolvedViaFallback = false
         )
     }
 
+    private fun computeIsNewer(
+        tagName: String,
+        currentVersionName: String,
+        remoteVersionCode: Int?,
+        currentVersionCode: Int,
+        isRollingLatest: Boolean
+    ): Boolean {
+        if (isRollingLatest) return true
+        val semverDiff = compareSemanticVersions(tagName, currentVersionName)
+        return when {
+            semverDiff > 0 -> true
+            semverDiff < 0 -> false
+            remoteVersionCode != null && currentVersionCode > 0 -> remoteVersionCode > currentVersionCode
+            else -> false
+        }
+    }
+
+    private fun wrapWithMirror(url: String, mirrorPrefix: String?): String {
+        if (mirrorPrefix.isNullOrBlank()) return url
+        return "$mirrorPrefix$url"
+    }
+
+    private class RepoNotFoundOrPrivateException(message: String) : IllegalStateException(message)
+
     companion object {
+        const val DEFAULT_DOWNLOAD_MIRROR = "https://gh-proxy.com/"
+        private val WEB_FALLBACK_MIRRORS = listOf(
+            "https://gh-proxy.com/",
+            "https://ghfast.top/"
+        )
+
         private val GITHUB_URL_REGEX = Regex(
             pattern = "(?:https?://)?(?:www\\.)?github\\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\\.git)?(?:/.*)?$",
             option = RegexOption.IGNORE_CASE
         )
         private val SLUG_REGEX = Regex("^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$")
         private val BUILD_CODE_REGEX = Regex("""(?i)\bbuild\s*[:#-]?\s*(\d+)\b""")
+        private val TAG_FROM_URL_REGEX = Regex("""/releases/tag/([^/?#]+)""")
+        private val TAG_FROM_HTML_REGEX = Regex("""/releases/tag/([A-Za-z0-9._-]+)""")
+        private val HTML_TITLE_REGEX = Regex("""<title>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val APK_HREF_REGEX = Regex("""href="([^"]+/releases/download/[^"]+\.apk)"""", RegexOption.IGNORE_CASE)
+
+        fun buildMirrorDownloadUrl(directGithubUrl: String): String {
+            return if (directGithubUrl.startsWith("https://github.com/", ignoreCase = true)) {
+                "$DEFAULT_DOWNLOAD_MIRROR$directGithubUrl"
+            } else {
+                directGithubUrl
+            }
+        }
 
         fun parseGitHubRepo(input: String): GitHubRepoRef? {
             val trimmed = input.trim().removeSuffix("/")

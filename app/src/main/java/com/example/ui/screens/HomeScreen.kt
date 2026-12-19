@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -224,6 +225,16 @@ fun HomeScreen(
                                         tint = primaryAccent,
                                         modifier = Modifier.size(20.dp)
                                     )
+                                    if (hasUpdateAvailable) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(5.dp)
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(LuminousCyan)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -270,6 +281,61 @@ fun HomeScreen(
                                     importMenuExpanded = false
                                     onOpenAboutSheet()
                                 }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (hasUpdateAvailable) {
+            item(key = "top_update_banner") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable(onClick = onOpenAboutSheet)
+                        .testTag("home_top_update_banner"),
+                    shape = MaterialTheme.shapes.large,
+                    color = LuminousCyan.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, LuminousCyan.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = LuminousCyan,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "检测到新版本可用",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = LuminousCyan
+                            )
+                            Text(
+                                text = "点击前往查看更新说明并下载最新安装包",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = LuminousCyan.copy(alpha = 0.22f)
+                        ) {
+                            Text(
+                                text = "去更新",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LuminousCyan,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                     }

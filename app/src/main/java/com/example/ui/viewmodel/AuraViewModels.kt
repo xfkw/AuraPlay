@@ -126,6 +126,21 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             initialValue = true
         )
 
+    val useGithubMirror: StateFlow<Boolean> = preferences.useGithubMirrorFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = true
+        )
+
+    val hasGithubToken: StateFlow<Boolean> = preferences.encryptedGithubTokenFlow
+        .map { it.isNotBlank() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = false
+        )
+
     private val _updateCheckState = MutableStateFlow<AppUpdateCheckState>(AppUpdateCheckState.Idle)
     val updateCheckState: StateFlow<AppUpdateCheckState> = _updateCheckState.asStateFlow()
     private var startupUpdateCheckDone = false
@@ -310,56 +325,110 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setUseGithubMirror(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setUseGithubMirror(enabled)
+        }
+    }
+
+    fun saveGithubToken(plainToken: String) {
+        val trimmed = plainToken.trim()
+        viewModelScope.launch {
+            if (trimmed.isEmpty()) {
+                preferences.setEncryptedGithubToken("")
+                _events.tryEmit("已清除 GitHub 私有仓库 Token")
+            } else {
+                val encrypted = app.credentialVault.encrypt(trimmed)
+                preferences.setEncryptedGithubToken(encrypted)
+                _events.tryEmit("已加密保存 GitHub Token")
+            }
+        }
+    }
+
     fun runStartupUpdateCheckIfEnabled() {
         if (startupUpdateCheckDone) return
-        startupUpdateCheckDone = true
         viewModelScope.launch {
             val enabled = preferences.autoCheckUpdatesFlow.first()
             val repo = preferences.githubRepoUrlFlow.first()
             if (!enabled || repo.isBlank()) return@launch
-            checkForUpdates(silent = true)
+            checkForUpdatesInternal(silent = true, repoUrlOverride = null)
         }
     }
 
-    fun checkForUpdates(silent: Boolean = false) {
+    fun checkForUpdates(silent: Boolean = false, repoUrlOverride: String? = null) {
         viewModelScope.launch {
-            val repo = preferences.githubRepoUrlFlow.first().trim()
-            if (repo.isBlank()) {
+            checkForUpdatesInternal(silent = silent, repoUrlOverride = repoUrlOverride)
+        }
+    }
+
+    private suspend fun checkForUpdatesInternal(silent: Boolean, repoUrlOverride: String?) {
+        val repoToUse = if (!repoUrlOverride.isNullOrBlank()) {
+            val parsed = AppUpdateChecker.parseGitHubRepo(repoUrlOverride)
+            if (parsed == null) {
                 if (!silent) {
                     _updateCheckState.value = AppUpdateCheckState.Error(
-                        "请先填写并保存你的 GitHub 仓库地址（例如 https://github.com/用户名/AuraPlay）"
+                        "仓库地址格式不正确，请填写 https://github.com/用户名/仓库名 或 用户名/仓库名"
                     )
                 }
-                return@launch
+                return
             }
+            preferences.setGithubRepoUrl(parsed.htmlUrl)
+            parsed.htmlUrl
+        } else {
+            preferences.githubRepoUrlFlow.first().trim()
+        }
+
+        if (repoToUse.isBlank()) {
             if (!silent) {
-                _updateCheckState.value = AppUpdateCheckState.Checking
+                _updateCheckState.value = AppUpdateCheckState.Error(
+                    "请先填写并保存你的 GitHub 仓库地址（例如 https://github.com/xfkw/AuraPlay）"
+                )
             }
-            val result = app.appUpdateChecker.checkLatestRelease(
-                repoUrlOrSlug = repo,
-                currentVersionName = BuildConfig.VERSION_NAME,
-                currentVersionCode = BuildConfig.VERSION_CODE
-            )
-            result.onSuccess { release ->
-                if (release != null && release.isNewerVersion) {
-                    _updateCheckState.value = AppUpdateCheckState.Available(release)
-                    if (silent && !release.isRollingLatestTag) {
-                        _events.tryEmit("发现新版本 ${release.tagName}，可在「关于与更新」中前往下载")
-                    }
-                } else {
-                    _updateCheckState.value = AppUpdateCheckState.UpToDate(release)
-                    if (!silent) {
-                        _events.tryEmit(
-                            if (release == null) "该仓库暂无已发布的 Release 版本"
-                            else "当前 v${BuildConfig.VERSION_NAME} 已是最新版本"
-                        )
-                    }
+            return
+        }
+
+        if (!silent) {
+            _updateCheckState.value = AppUpdateCheckState.Checking
+        }
+
+        val encryptedToken = preferences.encryptedGithubTokenFlow.first()
+        val plainToken = if (encryptedToken.isNotBlank()) {
+            runCatching { app.credentialVault.decrypt(encryptedToken) }.getOrNull()
+        } else null
+        val allowMirror = preferences.useGithubMirrorFlow.first()
+
+        val result = app.appUpdateChecker.checkLatestRelease(
+            repoUrlOrSlug = repoToUse,
+            currentVersionName = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            githubToken = plainToken,
+            allowMirrorFallback = allowMirror
+        )
+        result.onSuccess { release ->
+            startupUpdateCheckDone = true
+            if (release != null && release.isNewerVersion) {
+                _updateCheckState.value = AppUpdateCheckState.Available(release)
+                if (silent) {
+                    _events.tryEmit("发现新版本 ${release.tagName}，点击顶部横幅或「关于与更新」前往下载")
                 }
-            }.onFailure { err ->
-                val msg = err.message ?: "检查更新失败，请检查网络连接"
+            } else {
+                _updateCheckState.value = AppUpdateCheckState.UpToDate(release)
                 if (!silent) {
-                    _updateCheckState.value = AppUpdateCheckState.Error(msg)
-                    _events.tryEmit(msg)
+                    _events.tryEmit(
+                        if (release == null) "该仓库暂无已发布的 Release 版本"
+                        else "当前 v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) 已是最新版本"
+                    )
+                }
+            }
+        }.onFailure { err ->
+            val msg = err.message ?: "检查更新失败，请检查网络连接"
+            if (!silent) {
+                _updateCheckState.value = AppUpdateCheckState.Error(msg)
+                _events.tryEmit(msg)
+            } else {
+                // Record error only if we have never succeeded, so opening About sheet immediately explains why background check failed
+                if (_updateCheckState.value is AppUpdateCheckState.Idle) {
+                    _updateCheckState.value = AppUpdateCheckState.Error("后台自动检查未成功：$msg")
                 }
             }
         }

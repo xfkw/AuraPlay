@@ -61,6 +61,7 @@ import com.example.data.local.ThirdPartySourceType
 import com.example.data.network.AppUpdateCheckState
 import com.example.ui.car.CarModeScreen
 import com.example.ui.components.AboutAndUpdateSheet
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.CloudAccountSheet
 import com.example.ui.components.FoldersManagerSheet
@@ -135,6 +136,8 @@ fun AuraPlayApp(
     val isMatchingMetadata by libraryViewModel.isMatchingMetadata.collectAsStateWithLifecycle()
     val githubRepoUrl by libraryViewModel.githubRepoUrl.collectAsStateWithLifecycle()
     val autoCheckUpdates by libraryViewModel.autoCheckUpdates.collectAsStateWithLifecycle()
+    val useGithubMirror by libraryViewModel.useGithubMirror.collectAsStateWithLifecycle()
+    val hasGithubToken by libraryViewModel.hasGithubToken.collectAsStateWithLifecycle()
     val updateCheckState by libraryViewModel.updateCheckState.collectAsStateWithLifecycle()
     val playerState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val media3Player by playerViewModel.player.collectAsStateWithLifecycle()
@@ -177,6 +180,7 @@ fun AuraPlayApp(
     var showAiAssistantSheet by remember { mutableStateOf(false) }
     var showCloudAccountSheet by remember { mutableStateOf(false) }
     var showAboutUpdateSheet by remember { mutableStateOf(false) }
+    var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
     var manualCarModePreview by remember { mutableStateOf(false) }
     var requestedNotificationPerm by remember { mutableStateOf(false) }
 
@@ -971,14 +975,35 @@ fun AuraPlayApp(
         )
     }
 
+    val availableUpdate = (updateCheckState as? AppUpdateCheckState.Available)?.release
+    if (availableUpdate != null && !showAboutUpdateSheet && dismissedUpdateTag != availableUpdate.tagName) {
+        UpdateAvailableDialog(
+            release = availableUpdate,
+            useGithubMirror = useGithubMirror,
+            onOpenDetails = {
+                dismissedUpdateTag = availableUpdate.tagName
+                showAboutUpdateSheet = true
+            },
+            onDismiss = {
+                dismissedUpdateTag = availableUpdate.tagName
+            }
+        )
+    }
+
     if (showAboutUpdateSheet) {
         AboutAndUpdateSheet(
             githubRepoUrl = githubRepoUrl,
             autoCheckUpdates = autoCheckUpdates,
+            useGithubMirror = useGithubMirror,
+            hasGithubToken = hasGithubToken,
             updateCheckState = updateCheckState,
             onSaveGithubRepoUrl = libraryViewModel::saveGithubRepoUrl,
             onToggleAutoCheckUpdates = libraryViewModel::setAutoCheckUpdates,
-            onCheckForUpdates = { libraryViewModel.checkForUpdates(silent = false) },
+            onToggleUseGithubMirror = libraryViewModel::setUseGithubMirror,
+            onSaveGithubToken = libraryViewModel::saveGithubToken,
+            onCheckForUpdates = { overrideUrl ->
+                libraryViewModel.checkForUpdates(silent = false, repoUrlOverride = overrideUrl)
+            },
             onDismiss = { showAboutUpdateSheet = false }
         )
     }
