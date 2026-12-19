@@ -1,0 +1,152 @@
+<resources>
+    <string name="app_name">声影</string>
+    <string name="app_subtitle">本地影院与高解析音乐终端</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_home">首页</string>
+    <string name="nav_music">音乐</string>
+    <string name="nav_video">视频</string>
+    <string name="nav_playlists">片单</string>
+
+    <!-- Home & Empty State -->
+    <string name="home_continue_playing">继续播放</string>
+    <string name="home_recent_added">最近添加</string>
+    <string name="home_recent_videos">精选视频</string>
+    <string name="home_recent_music">本地音乐</string>
+    <string name="home_quick_favorites">我的收藏</string>
+    <string name="home_quick_folders">文件夹源</string>
+    <string name="home_quick_equalizer">均衡音效</string>
+    <string name="home_quick_import">导入媒体</string>
+    <string name="empty_library_title">打造你的专属暗室影音库</string>
+    <string name="empty_library_desc">无需宽泛存储权限，导入本地文件夹或挑选音视频文件，即刻开启影院级离线播放体验。</string>
+    <string name="action_import_folder">导入文件夹</string>
+    <string name="action_import_music">挑选音乐</string>
+    <string name="action_import_video">挑选视频</string>
+    <string name="action_import_media_files">多选音视频</string>
+    <string name="action_rescan_all">刷新全部目录</string>
+    <string name="scanning_in_progress">正在扫描本地媒体…</string>
+
+    <!-- Library Filters & Sort -->
+    <string name="search_placeholder">搜索歌曲、歌手、视频或文件夹…</string>
+    <string name="filter_all">全部</string>
+    <string name="filter_artists">歌手</string>
+    <string name="filter_albums">专辑</string>
+    <string name="filter_folders">文件夹</string>
+    <string name="action_play_all">播放全部</string>
+    <string name="action_shuffle_all">随机播放</string>
+    <string name="sort_recent">最新添加</string>
+    <string name="sort_name">名称排序</string>
+    <string name="sort_duration">时长排序</string>
+    <string name="empty_music_title">暂无本地音乐</string>
+    <string name="empty_music_desc">点击导入本地音乐文件或音乐文件夹</string>
+    <string name="empty_video_title">暂无本地视频</string>
+    <string name="empty_video_desc">通过系统选择器或文件夹导入本地视频</string>
+
+    <!-- Playlists & Favorites -->
+    <string name="favorites_title">我喜欢的</string>
+    <string name="favorites_subtitle">收藏的音乐与视频合集</string>
+    <string name="playlists_section_title">自建播放列表</string>
+    <string name="action_create_playlist">新建播放列表</string>
+    <string name="playlist_name_hint">输入播放列表名称</string>
+    <string name="playlist_empty">列表内暂无媒体</string>
+    <string name="action_add_to_playlist">添加到播放列表</string>
+    <string name="action_rename">重命名</string>
+    <string name="action_delete">删除</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_confirm">确定</string>
+    <string name="action_remove_from_playlist">移出列表</string>
+
+    <!-- Player Controls -->
+    <string name="cd_play">播放</string>
+    <string name="cd_pause">暂停</string>
+    <string name="cd_next">下一曲</string>
+    <string name="cd_previous">上一曲</string>
+    <string name="cd_back">返回</string>
+    <string name="cd_favorite">收藏</string>
+    <string name="cd_unfavorite">取消收藏</string>
+    <string name="cd_queue">播放队列</string>
+    <string name="cd_equalizer">均衡器</string>
+    <string name="cd_sleep_timer">睡眠定时器</string>
+    <string name="cd_pip">画中画小窗</string>
+    <string name="cd_rotate">切换横竖屏</string>
+    <string name="cd_lock">锁定屏幕</string>
+    <string name="cd_unlock">解锁屏幕</string>
+    <string name="cd_aspect_ratio">画面比例</string>
+    <string name="cd_background_audio">后台听音模式</string>
+    <string name="cd_visualizer_toggle">切换波形与封面视图</string>
+    <string name="cd_more_options">更多选项</string>
+    <string name="cd_close">关闭</string>
+    <string name="cd_repeat_mode">循环模式</string>
+    <string name="cd_shuffle">随机播放</string>
+    <string name="cd_speed">播放倍速</string>
+
+    <!-- Audio Visualizer & Equalizer -->
+    <string name="eq_title">声学均衡器</string>
+    <string name="eq_enable">启用均衡器</string>
+    <string name="eq_bass_boost">影院低音增强</string>
+    <string name="eq_reset">重置原声</string>
+    <string name="eq_unavailable">当前音频输出尚未就绪或设备不支持硬件均衡器，开始播放后自动激活。</string>
+
+    <!-- Sleep Timer -->
+    <string name="sleep_timer_title">睡眠定时器</string>
+    <string name="sleep_timer_off">关闭定时</string>
+    <string name="sleep_timer_end_of_track">播完当前曲目后停止</string>
+    <string name="sleep_timer_remaining">剩余 %1$s 自动停止</string>
+    <string name="sleep_timer_minutes">%1$d 分钟</string>
+
+    <!-- Video Gesture HUD -->
+    <string name="hud_brightness">亮度</string>
+    <string name="hud_volume">音量</string>
+    <string name="hud_fast_forward_2x">2.0x 快进中</string>
+    <string name="hud_locked">已锁屏，点击锁图标解锁</string>
+    <string name="aspect_fit">自适应</string>
+    <string name="aspect_fill">铺满裁剪</string>
+    <string name="aspect_zoom">影院放大</string>
+    <string name="queue_title">当前播放队列</string>
+    <string name="folders_manager_title">已导入的本地文件夹</string>
+    <string name="folders_empty">尚未导入本地文件夹，点击下方按钮授权目录。</string>
+    <string name="unknown_artist">本地音频</string>
+    <string name="unknown_album">默认专辑</string>
+
+    <!-- Network (WebDAV & SMB) -->
+    <string name="nav_network">网络</string>
+    <string name="network_title">网络影音源</string>
+    <string name="network_subtitle">直连 WebDAV 网盘与局域网 SMB/NAS</string>
+    <string name="action_add_server">添加服务器</string>
+    <string name="network_empty_title">接入 WebDAV 或局域网 SMB</string>
+    <string name="network_empty_desc">无需下载即可在线串流播放 NAS、电脑共享或 Alist/WebDAV 中的无损音乐与高清视频，凭证采用系统密钥库加密存储。</string>
+    <string name="protocol_webdav">WebDAV</string>
+    <string name="protocol_smb">SMB / NAS</string>
+    <string name="server_name_label">备注名称</string>
+    <string name="webdav_url_label">WebDAV 地址（如 http://192.168.1.10:5244/dav）</string>
+    <string name="smb_host_label">主机 IP 或域名（如 192.168.1.10）</string>
+    <string name="smb_port_label">端口（默认 445）</string>
+    <string name="smb_share_label">共享名称（Share Name）</string>
+    <string name="smb_domain_label">工作组/域（可选）</string>
+    <string name="server_path_label">初始子目录（可选）</string>
+    <string name="server_username_label">用户名（匿名可留空）</string>
+    <string name="server_password_label">密码（可选）</string>
+    <string name="action_test_connection">测试连接</string>
+    <string name="action_save_server">保存服务器</string>
+
+    <!-- Video to MP3 Converter -->
+    <string name="action_convert_to_mp3">提取为 MP3</string>
+    <string name="converter_title">视频转 MP3</string>
+    <string name="converter_output_name">输出文件名</string>
+    <string name="converter_bitrate">音频码率</string>
+    <string name="action_start_convert">开始提取 MP3</string>
+    <string name="converter_success">已保存 MP3 并加入本地音乐库</string>
+
+    <!-- MP3 Ringtone Trimmer -->
+    <string name="action_trim_ringtone">截取铃声</string>
+    <string name="trimmer_title">MP3 裁剪与铃声制作</string>
+    <string name="trimmer_clip_name">铃声名称</string>
+    <string name="action_preview_clip">试听片段</string>
+    <string name="action_stop_preview">停止试听</string>
+    <string name="action_save_mp3_only">仅保存 MP3</string>
+    <string name="action_set_as_ringtone">设为手机铃声</string>
+    <string name="action_set_as_notification">设为通知音</string>
+    <string name="action_set_as_alarm">设为闹钟铃声</string>
+    <string name="ringtone_perm_needed">设置手机铃声需要授予「修改系统设置」权限，点击前往授权。</string>
+    <string name="action_grant_write_settings">前往授权</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "声影",
+  "description": "深色影院极简风本地音乐与视频播放器，支持零权限文件夹导入、后台播放控制、视频手势、画中画小窗、实时音频波形、硬件均衡器与睡眠定时器。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
