@@ -38,6 +38,8 @@ import kotlinx.coroutines.launch
 data class NetworkBrowserState(
     val activeServer: NetworkServerEntity? = null,
     val currentPath: String = "",
+    val currentTitle: String = "",
+    val pathStack: List<Pair<String, String>> = emptyList(),
     val entries: List<RemoteEntry> = emptyList(),
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
@@ -123,44 +125,65 @@ class NetworkAndToolsViewModel(application: Application) : AndroidViewModel(appl
     // ---------------- Network (WebDAV & SMB) ----------------
 
     fun openServer(server: NetworkServerEntity) {
-        loadRemoteDirectory(server, "")
+        loadRemoteDirectory(server, path = "", title = "", stack = emptyList())
     }
 
     fun closeServerBrowser() {
         _browserState.update {
-            it.copy(activeServer = null, currentPath = "", entries = emptyList(), errorMessage = null)
+            it.copy(
+                activeServer = null,
+                currentPath = "",
+                currentTitle = "",
+                pathStack = emptyList(),
+                entries = emptyList(),
+                errorMessage = null
+            )
         }
     }
 
     fun navigateUpDirectory(): Boolean {
         val state = _browserState.value
         val server = state.activeServer ?: return false
-        if (state.currentPath.isEmpty()) {
+        if (state.currentPath.isEmpty() && state.pathStack.isEmpty()) {
             closeServerBrowser()
             return true
         }
-        val parent = state.currentPath.substringBeforeLast('/', "")
-        loadRemoteDirectory(server, parent)
+        if (state.pathStack.isNotEmpty()) {
+            val (prevPath, prevTitle) = state.pathStack.last()
+            loadRemoteDirectory(server, path = prevPath, title = prevTitle, stack = state.pathStack.dropLast(1))
+        } else {
+            val parent = state.currentPath.substringBeforeLast('/', "")
+            loadRemoteDirectory(server, path = parent, title = parent, stack = emptyList())
+        }
         return true
     }
 
     fun openDirectory(entry: RemoteEntry) {
-        val server = _browserState.value.activeServer ?: return
-        loadRemoteDirectory(server, entry.relativePath)
+        val state = _browserState.value
+        val server = state.activeServer ?: return
+        val nextStack = state.pathStack + (state.currentPath to state.currentTitle)
+        loadRemoteDirectory(server, path = entry.relativePath, title = entry.name, stack = nextStack)
     }
 
     fun refreshCurrentDirectory() {
         val state = _browserState.value
         val server = state.activeServer ?: return
-        loadRemoteDirectory(server, state.currentPath)
+        loadRemoteDirectory(server, path = state.currentPath, title = state.currentTitle, stack = state.pathStack)
     }
 
-    private fun loadRemoteDirectory(server: NetworkServerEntity, path: String) {
+    private fun loadRemoteDirectory(
+        server: NetworkServerEntity,
+        path: String,
+        title: String,
+        stack: List<Pair<String, String>>
+    ) {
         viewModelScope.launch {
             _browserState.update {
                 it.copy(
                     activeServer = server,
                     currentPath = path,
+                    currentTitle = title,
+                    pathStack = stack,
                     isLoading = true,
                     errorMessage = null
                 )
@@ -343,7 +366,10 @@ class NetworkAndToolsViewModel(application: Application) : AndroidViewModel(appl
         if (sameType.isEmpty()) return
         val startIndex = sameType.indexOfFirst { it.id == clickedTrack.id }.coerceAtLeast(0)
 
+        val lowerUrl = clickedTrack.streamUrl.substringBefore('?').lowercase()
         val needsResolution = clickedTrack.streamUrl.isBlank() ||
+            lowerUrl.endsWith(".pls") ||
+            lowerUrl.endsWith(".m3u") ||
             source.playUrlTemplate.isNotBlank() ||
             (source.lyricUrlTemplate.isNotBlank() && clickedTrack.lyricsText.isNullOrBlank())
 

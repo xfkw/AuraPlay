@@ -90,7 +90,9 @@ data class PlaylistWithSummary(
 
 enum class NetworkProtocol {
     WEBDAV,
-    SMB
+    SMB,
+    SUBSONIC,
+    JELLYFIN
 }
 
 @Entity(tableName = "network_servers")

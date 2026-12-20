@@ -71,6 +71,7 @@ private class RoutingMediaDataSource(
                 val authHeader = networkRepository.webDavClient.buildAuthHeader(server.username, password)
 
                 val okFactory = OkHttpDataSource.Factory(networkRepository.okHttpClient).apply {
+                    setUserAgent("AuraPlay/6.0 (Android; Media3)")
                     if (authHeader != null) {
                         setDefaultRequestProperties(mapOf("Authorization" to authHeader))
                     }
@@ -79,8 +80,50 @@ private class RoutingMediaDataSource(
                 listeners.forEach { delegate.addTransferListener(it) }
                 targetSpec = dataSpec.buildUpon().setUri(Uri.parse(fullUrl)).build()
             }
+            RemoteStreamUri.SCHEME_SUBSONIC -> {
+                val (serverId, relPath) = RemoteStreamUri.parse(dataSpec.uri)
+                    ?: throw IOException("无效的 Subsonic / Navidrome 媒体地址")
+                val server = runBlocking { networkRepository.getServerById(serverId) }
+                    ?: throw IOException("未找到对应的 Navidrome / Subsonic 服务器配置")
+                val password = networkRepository.decryptPassword(server)
+                val songId = relPath.removePrefix("song/")
+                val streamUrl = networkRepository.subsonicClient.buildStreamUrl(server, password, songId)
+
+                val okFactory = OkHttpDataSource.Factory(networkRepository.okHttpClient).apply {
+                    setUserAgent("AuraPlay/6.0 (Android; OpenSubsonic)")
+                }
+                delegate = okFactory.createDataSource()
+                listeners.forEach { delegate.addTransferListener(it) }
+                targetSpec = dataSpec.buildUpon().setUri(Uri.parse(streamUrl)).build()
+            }
+            RemoteStreamUri.SCHEME_JELLYFIN -> {
+                val (serverId, relPath) = RemoteStreamUri.parse(dataSpec.uri)
+                    ?: throw IOException("无效的 Jellyfin 媒体地址")
+                val server = runBlocking { networkRepository.getServerById(serverId) }
+                    ?: throw IOException("未找到对应的 Jellyfin 服务器配置")
+                val password = networkRepository.decryptPassword(server)
+                val (streamUrl, headers) = networkRepository.jellyfinClient.buildStreamRequest(server, password, relPath)
+
+                val okFactory = OkHttpDataSource.Factory(networkRepository.okHttpClient).apply {
+                    setUserAgent("AuraPlay/6.0 (Android; Jellyfin)")
+                    setDefaultRequestProperties(headers)
+                }
+                delegate = okFactory.createDataSource()
+                listeners.forEach { delegate.addTransferListener(it) }
+                targetSpec = dataSpec.buildUpon().setUri(Uri.parse(streamUrl)).build()
+            }
             RemoteStreamUri.SCHEME_SMB -> {
                 delegate = SmbStreamDataSource(networkRepository)
+                listeners.forEach { delegate.addTransferListener(it) }
+                targetSpec = dataSpec
+            }
+            "http", "https" -> {
+                // Route all HTTP(S) radio & online audio streams via OkHttp so cross-protocol
+                // redirects (https <-> http), TLS 1.3, and custom User-Agent work reliably.
+                val okFactory = OkHttpDataSource.Factory(networkRepository.okHttpClient).apply {
+                    setUserAgent("AuraPlay/6.0 (Android; Media3)")
+                }
+                delegate = okFactory.createDataSource()
                 listeners.forEach { delegate.addTransferListener(it) }
                 targetSpec = dataSpec
             }

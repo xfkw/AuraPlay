@@ -32,7 +32,11 @@ data class RemoteEntry(
     val mediaType: MediaType?,
     val sizeBytes: Long = 0L,
     val serverId: Long,
-    val protocol: NetworkProtocol
+    val protocol: NetworkProtocol,
+    val artist: String? = null,
+    val album: String? = null,
+    val durationMs: Long = 0L,
+    val coverUrl: String? = null
 )
 
 object RemoteMediaFilter {
@@ -345,9 +349,16 @@ class SmbClient {
 object RemoteStreamUri {
     const val SCHEME_WEBDAV = "auradav"
     const val SCHEME_SMB = "aurasmb"
+    const val SCHEME_SUBSONIC = "aurasubsonic"
+    const val SCHEME_JELLYFIN = "aurajellyfin"
 
     fun build(serverId: Long, protocol: NetworkProtocol, relativePath: String): String {
-        val scheme = if (protocol == NetworkProtocol.WEBDAV) SCHEME_WEBDAV else SCHEME_SMB
+        val scheme = when (protocol) {
+            NetworkProtocol.WEBDAV -> SCHEME_WEBDAV
+            NetworkProtocol.SMB -> SCHEME_SMB
+            NetworkProtocol.SUBSONIC -> SCHEME_SUBSONIC
+            NetworkProtocol.JELLYFIN -> SCHEME_JELLYFIN
+        }
         return Uri.Builder()
             .scheme(scheme)
             .authority(serverId.toString())

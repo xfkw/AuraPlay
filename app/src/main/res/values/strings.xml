@@ -108,24 +108,32 @@
     <string name="unknown_artist">本地音频</string>
     <string name="unknown_album">默认专辑</string>
 
-    <!-- Network (WebDAV & SMB) -->
+    <!-- Network (WebDAV, SMB, Navidrome/Subsonic & Jellyfin) -->
     <string name="nav_network">网络</string>
-    <string name="network_title">网络影音源</string>
-    <string name="network_subtitle">直连 WebDAV 网盘与局域网 SMB/NAS</string>
+    <string name="network_title">私有云与媒体服务器</string>
+    <string name="network_subtitle">直连 Navidrome / Subsonic、Jellyfin、WebDAV 与局域网 SMB</string>
     <string name="action_add_server">添加服务器</string>
-    <string name="network_empty_title">接入 WebDAV 或局域网 SMB</string>
-    <string name="network_empty_desc">无需下载即可在线串流播放 NAS、电脑共享或 Alist/WebDAV 中的无损音乐与高清视频，凭证采用系统密钥库加密存储。</string>
+    <string name="network_empty_title">接入媒体服务器或私有云</string>
+    <string name="network_empty_desc">无需下载即可在线串流播放 Navidrome / Subsonic、Jellyfin、NAS/SMB 与 WebDAV 中的无损音乐与高清视频，凭证采用系统密钥库加密存储。</string>
     <string name="protocol_webdav">WebDAV</string>
     <string name="protocol_smb">SMB / NAS</string>
+    <string name="protocol_subsonic">Navidrome / Subsonic</string>
+    <string name="protocol_jellyfin">Jellyfin</string>
     <string name="server_name_label">备注名称</string>
     <string name="webdav_url_label">WebDAV 地址（如 http://192.168.1.10:5244/dav）</string>
+    <string name="subsonic_url_label">服务器地址（如 https://music.example.com:4533）</string>
+    <string name="jellyfin_url_label">Jellyfin 地址（如 https://jellyfin.example.com:8096）</string>
     <string name="smb_host_label">主机 IP 或域名（如 192.168.1.10）</string>
     <string name="smb_port_label">端口（默认 445）</string>
     <string name="smb_share_label">共享名称（Share Name）</string>
     <string name="smb_domain_label">工作组/域（可选）</string>
     <string name="server_path_label">初始子目录（可选）</string>
     <string name="server_username_label">用户名（匿名可留空）</string>
+    <string name="subsonic_username_label">Navidrome / Subsonic 用户名</string>
+    <string name="jellyfin_username_label">用户名（留空则下方直接填写 API Key）</string>
     <string name="server_password_label">密码（可选）</string>
+    <string name="subsonic_password_label">密码（自动加盐 MD5 鉴权，本地加密保存）</string>
+    <string name="jellyfin_password_label">密码或 Jellyfin API Key（本地加密保存）</string>
     <string name="action_test_connection">测试连接</string>
     <string name="action_save_server">保存服务器</string>
 

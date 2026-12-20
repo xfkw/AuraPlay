@@ -155,6 +155,18 @@ class ThirdPartyAudioSourceClient(
             }
         }
 
+        // Unwrap .pls / .m3u radio playlist wrapper URLs to the direct playable audio stream
+        val lowerStream = resolvedStream.substringBefore('?').lowercase()
+        if (lowerStream.endsWith(".pls") || lowerStream.endsWith(".m3u")) {
+            runCatching {
+                val playlistText = executeGet(resolvedStream, source.headerName, decryptedHeaderValue)
+                val unwrapped = unwrapPlaylistStreamUrl(playlistText)
+                if (!unwrapped.isNullOrBlank()) {
+                    resolvedStream = unwrapped
+                }
+            }
+        }
+
         if (resolvedLyrics.isNullOrBlank() && source.lyricUrlTemplate.isNotBlank()) {
             val lyricEndpoint = resolveTemplateUrl(source.lyricUrlTemplate.trim(), vars)
             if (isHttpUrl(lyricEndpoint)) {
@@ -471,22 +483,63 @@ class ThirdPartyAudioSourceClient(
     }
 
     private fun executeGet(url: String, headerName: String, headerValue: String): String {
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .get()
-            .header("User-Agent", USER_AGENT)
-            .header("Accept", "application/json, audio/x-mpegurl, text/plain, */*")
+        val candidateUrls = buildFailoverUrls(url)
+        var lastError: Throwable? = null
 
-        if (headerName.isNotBlank() && headerValue.isNotBlank()) {
-            reqBuilder.header(headerName.trim(), headerValue)
-        }
+        for (candidate in candidateUrls) {
+            val reqBuilder = Request.Builder()
+                .url(candidate)
+                .get()
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json, audio/x-mpegurl, text/plain, */*")
 
-        okHttpClient.newCall(reqBuilder.build()).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IllegalStateException("请求失败 (HTTP ${response.code})")
+            if (headerName.isNotBlank() && headerValue.isNotBlank()) {
+                reqBuilder.header(headerName.trim(), headerValue)
             }
-            return response.body?.string().orEmpty()
+
+            try {
+                okHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+                    if (response.isSuccessful) {
+                        return response.body?.string().orEmpty()
+                    }
+                    lastError = IllegalStateException("请求失败 (HTTP ${response.code})")
+                }
+            } catch (e: Throwable) {
+                lastError = e
+            }
         }
+        throw lastError ?: IllegalStateException("网络连接失败，请稍后重试")
+    }
+
+    private fun buildFailoverUrls(url: String): List<String> {
+        val rbRegex = Regex("""^(https?://)([a-z0-9-]+\.api\.radio-browser\.info)(/.*)$""", RegexOption.IGNORE_CASE)
+        val match = rbRegex.find(url) ?: return listOf(url)
+        val scheme = match.groupValues[1]
+        val origHost = match.groupValues[2].lowercase()
+        val path = match.groupValues[3]
+        val mirrors = listOf(
+            origHost,
+            "all.api.radio-browser.info",
+            "fi1.api.radio-browser.info",
+            "de2.api.radio-browser.info",
+            "at1.api.radio-browser.info",
+            "de1.api.radio-browser.info"
+        ).distinct()
+        return mirrors.map { "$scheme$it$path" }
+    }
+
+    private fun unwrapPlaylistStreamUrl(text: String): String? {
+        for (rawLine in text.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.startsWith("File", ignoreCase = true) && line.contains('=')) {
+                val candidate = line.substringAfter('=').trim()
+                if (isHttpUrl(candidate)) return candidate
+            }
+            if (!line.startsWith("#") && isHttpUrl(line)) {
+                return line
+            }
+        }
+        return null
     }
 
     private fun resolveTemplateUrl(template: String, params: Map<String, String>): String {
@@ -606,6 +659,9 @@ class ThirdPartyAudioSourceClient(
         val result = mutableListOf<ThirdPartyTrack>()
         array.forEachIndexed { idx, elem ->
             val obj = elem as? JsonObject ?: return@forEachIndexed
+            // Skip known-offline Radio-Browser stations
+            val lastCheckOk = firstLong(obj, "lastcheckok")
+            if (lastCheckOk == 0L) return@forEachIndexed
             val url = firstString(obj, "url_resolved", "url", "src", "playUrl", "streamUrl", "audioUrl", "mediaUrl", "rawUrl")
                 ?: extractFromQualities(obj["qualities"] as? JsonObject)
                 ?: ""

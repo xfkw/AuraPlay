@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
@@ -301,7 +303,7 @@ fun NetworkScreen(
                         modifier = Modifier.weight(1f)
                     )
                     SegmentTabButton(
-                        label = "NAS (${servers.size})",
+                        label = "媒体库 (${servers.size})",
                         selected = activeSegment == 2,
                         onClick = { activeSegment = 2 },
                         tag = "segment_nas_tab",
@@ -497,8 +499,10 @@ fun NetworkScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
-                                    Icon(Icons.Rounded.Dns, contentDescription = null, tint = CinemaAmber, modifier = Modifier.size(38.dp))
+                                    Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = CinemaViolet, modifier = Modifier.size(34.dp))
+                                    Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                                    Icon(Icons.Rounded.Cloud, contentDescription = null, tint = LuminousCyan, modifier = Modifier.size(34.dp))
+                                    Icon(Icons.Rounded.Dns, contentDescription = null, tint = CinemaAmber, modifier = Modifier.size(34.dp))
                                 }
                                 Text(
                                     text = stringResource(R.string.network_empty_title),
@@ -1175,8 +1179,30 @@ private fun ServerCard(
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val isWebDav = server.protocol == NetworkProtocol.WEBDAV
-    val accent = if (isWebDav) LuminousCyan else CinemaAmber
+    val accent = when (server.protocol) {
+        NetworkProtocol.WEBDAV -> LuminousCyan
+        NetworkProtocol.SMB -> CinemaAmber
+        NetworkProtocol.SUBSONIC -> CinemaViolet
+        NetworkProtocol.JELLYFIN -> MaterialTheme.colorScheme.primary
+    }
+    val icon = when (server.protocol) {
+        NetworkProtocol.WEBDAV -> Icons.Rounded.Cloud
+        NetworkProtocol.SMB -> Icons.Rounded.Dns
+        NetworkProtocol.SUBSONIC -> Icons.Rounded.LibraryMusic
+        NetworkProtocol.JELLYFIN -> Icons.Rounded.LiveTv
+    }
+    val protocolBadge = when (server.protocol) {
+        NetworkProtocol.WEBDAV -> "WebDAV"
+        NetworkProtocol.SMB -> "SMB"
+        NetworkProtocol.SUBSONIC -> "Subsonic"
+        NetworkProtocol.JELLYFIN -> "Jellyfin"
+    }
+    val subtitleText = when (server.protocol) {
+        NetworkProtocol.SMB -> "smb://${server.hostOrUrl}:${server.port}/${server.shareName}"
+        NetworkProtocol.WEBDAV,
+        NetworkProtocol.SUBSONIC,
+        NetworkProtocol.JELLYFIN -> server.hostOrUrl
+    }
 
     Surface(
         modifier = Modifier
@@ -1202,7 +1228,7 @@ private fun ServerCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isWebDav) Icons.Rounded.Cloud else Icons.Rounded.Dns,
+                    imageVector = icon,
                     contentDescription = null,
                     tint = accent,
                     modifier = Modifier.size(24.dp)
@@ -1226,7 +1252,7 @@ private fun ServerCard(
                         color = accent.copy(alpha = 0.18f)
                     ) {
                         Text(
-                            text = if (isWebDav) "WebDAV" else "SMB",
+                            text = protocolBadge,
                             style = MaterialTheme.typography.labelSmall,
                             color = accent,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1235,11 +1261,7 @@ private fun ServerCard(
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = if (isWebDav) {
-                        server.hostOrUrl
-                    } else {
-                        "smb://${server.hostOrUrl}:${server.port}/${server.shareName}"
-                    },
+                    text = subtitleText,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1313,7 +1335,7 @@ private fun RemoteDirectoryBrowser(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "/${browserState.currentPath}",
+                    text = browserState.currentTitle.ifBlank { "/${browserState.currentPath}" },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -1415,10 +1437,29 @@ private fun RemoteDirectoryBrowser(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                                if (!entry.coverUrl.isNullOrBlank()) {
+                                    MediaArtwork(
+                                        thumbnailPath = entry.coverUrl,
+                                        mediaType = entry.mediaType ?: MediaType.AUDIO,
+                                        contentDescription = entry.name,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(tint.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                                    }
+                                }
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -1428,16 +1469,27 @@ private fun RemoteDirectoryBrowser(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     val sub = if (entry.isDirectory) {
-                                        "远程文件夹"
+                                        entry.artist?.takeIf { it.isNotBlank() } ?: "远程目录"
                                     } else {
-                                        val typeLabel = if (entry.mediaType == MediaType.VIDEO) "在线视频" else "在线音频"
-                                        val sizeLabel = formatBytes(entry.sizeBytes)
-                                        if (sizeLabel.isNotEmpty()) "$typeLabel • $sizeLabel" else typeLabel
+                                        val parts = buildList {
+                                            entry.artist?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                            entry.album?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                            if (entry.durationMs > 0L) add(formatDuration(entry.durationMs))
+                                            val sizeLabel = formatBytes(entry.sizeBytes)
+                                            if (sizeLabel.isNotEmpty()) add(sizeLabel)
+                                        }
+                                        if (parts.isNotEmpty()) {
+                                            parts.joinToString(" • ")
+                                        } else {
+                                            if (entry.mediaType == MediaType.VIDEO) "在线视频" else "在线音频"
+                                        }
                                     }
                                     Text(
                                         text = sub,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1490,7 +1542,7 @@ private fun NetworkServerEditorSheet(
     var passwordVisible by remember { mutableStateOf(false) }
 
     val canSubmit = hostOrUrl.trim().isNotEmpty() &&
-        (protocol == NetworkProtocol.WEBDAV || shareName.trim().isNotEmpty())
+        (protocol != NetworkProtocol.SMB || shareName.trim().isNotEmpty())
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1506,23 +1558,46 @@ private fun NetworkServerEditorSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (existing == null) stringResource(R.string.action_add_server) else "编辑网络服务器",
+                text = if (existing == null) stringResource(R.string.action_add_server) else "编辑媒体服务器",
                 style = MaterialTheme.typography.titleLarge
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilterChip(
-                    selected = protocol == NetworkProtocol.WEBDAV,
-                    onClick = { protocol = NetworkProtocol.WEBDAV },
-                    label = { Text(stringResource(R.string.protocol_webdav)) },
-                    modifier = Modifier.testTag("protocol_chip_webdav")
-                )
-                FilterChip(
-                    selected = protocol == NetworkProtocol.SMB,
-                    onClick = { protocol = NetworkProtocol.SMB },
-                    label = { Text(stringResource(R.string.protocol_smb)) },
-                    modifier = Modifier.testTag("protocol_chip_smb")
-                )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item(key = "chip_subsonic") {
+                    FilterChip(
+                        selected = protocol == NetworkProtocol.SUBSONIC,
+                        onClick = { protocol = NetworkProtocol.SUBSONIC },
+                        label = { Text(stringResource(R.string.protocol_subsonic), maxLines = 1) },
+                        modifier = Modifier.testTag("protocol_chip_subsonic")
+                    )
+                }
+                item(key = "chip_jellyfin") {
+                    FilterChip(
+                        selected = protocol == NetworkProtocol.JELLYFIN,
+                        onClick = { protocol = NetworkProtocol.JELLYFIN },
+                        label = { Text(stringResource(R.string.protocol_jellyfin), maxLines = 1) },
+                        modifier = Modifier.testTag("protocol_chip_jellyfin")
+                    )
+                }
+                item(key = "chip_webdav") {
+                    FilterChip(
+                        selected = protocol == NetworkProtocol.WEBDAV,
+                        onClick = { protocol = NetworkProtocol.WEBDAV },
+                        label = { Text(stringResource(R.string.protocol_webdav), maxLines = 1) },
+                        modifier = Modifier.testTag("protocol_chip_webdav")
+                    )
+                }
+                item(key = "chip_smb") {
+                    FilterChip(
+                        selected = protocol == NetworkProtocol.SMB,
+                        onClick = { protocol = NetworkProtocol.SMB },
+                        label = { Text(stringResource(R.string.protocol_smb), maxLines = 1) },
+                        modifier = Modifier.testTag("protocol_chip_smb")
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -1539,10 +1614,11 @@ private fun NetworkServerEditorSheet(
                 singleLine = true,
                 label = {
                     Text(
-                        if (protocol == NetworkProtocol.WEBDAV) {
-                            stringResource(R.string.webdav_url_label)
-                        } else {
-                            stringResource(R.string.smb_host_label)
+                        when (protocol) {
+                            NetworkProtocol.WEBDAV -> stringResource(R.string.webdav_url_label)
+                            NetworkProtocol.SMB -> stringResource(R.string.smb_host_label)
+                            NetworkProtocol.SUBSONIC -> stringResource(R.string.subsonic_url_label)
+                            NetworkProtocol.JELLYFIN -> stringResource(R.string.jellyfin_url_label)
                         }
                     )
                 },
@@ -1583,19 +1659,29 @@ private fun NetworkServerEditorSheet(
                 )
             }
 
-            OutlinedTextField(
-                value = basePath,
-                onValueChange = { basePath = it },
-                singleLine = true,
-                label = { Text(stringResource(R.string.server_path_label)) },
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (protocol == NetworkProtocol.WEBDAV || protocol == NetworkProtocol.SMB) {
+                OutlinedTextField(
+                    value = basePath,
+                    onValueChange = { basePath = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.server_path_label)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it },
                 singleLine = true,
-                label = { Text(stringResource(R.string.server_username_label)) },
+                label = {
+                    Text(
+                        when (protocol) {
+                            NetworkProtocol.SUBSONIC -> stringResource(R.string.subsonic_username_label)
+                            NetworkProtocol.JELLYFIN -> stringResource(R.string.jellyfin_username_label)
+                            NetworkProtocol.WEBDAV, NetworkProtocol.SMB -> stringResource(R.string.server_username_label)
+                        }
+                    )
+                },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1605,7 +1691,12 @@ private fun NetworkServerEditorSheet(
                 singleLine = true,
                 label = {
                     Text(
-                        if (existing != null) "密码（留空则保持原加密密码）" else stringResource(R.string.server_password_label)
+                        when {
+                            existing != null -> "密码 / 密钥（留空则保持原加密凭证）"
+                            protocol == NetworkProtocol.SUBSONIC -> stringResource(R.string.subsonic_password_label)
+                            protocol == NetworkProtocol.JELLYFIN -> stringResource(R.string.jellyfin_password_label)
+                            else -> stringResource(R.string.server_password_label)
+                        }
                     )
                 },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),

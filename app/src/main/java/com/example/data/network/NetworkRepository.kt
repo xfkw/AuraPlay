@@ -17,10 +17,14 @@ class NetworkRepository(
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
 
     val webDavClient = WebDavClient(okHttpClient)
     val smbClient = SmbClient()
+    val subsonicClient = SubsonicClient(okHttpClient)
+    val jellyfinClient = JellyfinClient(okHttpClient)
     val thirdPartyClient = ThirdPartyAudioSourceClient(okHttpClient)
 
     val servers: Flow<List<NetworkServerEntity>> = mediaDao.observeNetworkServers()
@@ -36,21 +40,21 @@ class NetworkRepository(
                 com.example.data.local.CustomAudioSourceEntity(
                     name = "全球公开音乐电台（支持搜索）",
                     sourceType = com.example.data.local.ThirdPartySourceType.JSON_API,
-                    endpointUrl = "https://de1.api.radio-browser.info/json/stations/search?name={query}&limit=30&order=clickcount&reverse=true&hidebroken=true",
+                    endpointUrl = "https://all.api.radio-browser.info/json/stations/search?name={query}&limit=30&order=clickcount&reverse=true&hidebroken=true&lastcheckok=1",
                     sourceVersion = "内置公开源",
                     isBuiltIn = true
                 ),
                 com.example.data.local.CustomAudioSourceEntity(
                     name = "华语 / 亚洲精选电台",
                     sourceType = com.example.data.local.ThirdPartySourceType.JSON_API,
-                    endpointUrl = "https://de1.api.radio-browser.info/json/stations/search?tag=chinese&limit=30&order=clickcount&reverse=true&hidebroken=true",
+                    endpointUrl = "https://all.api.radio-browser.info/json/stations/search?tag=chinese&limit=30&order=clickcount&reverse=true&hidebroken=true&lastcheckok=1",
                     sourceVersion = "内置公开源",
                     isBuiltIn = true
                 ),
                 com.example.data.local.CustomAudioSourceEntity(
                     name = "深夜爵士与氛围轻音乐",
                     sourceType = com.example.data.local.ThirdPartySourceType.JSON_API,
-                    endpointUrl = "https://de1.api.radio-browser.info/json/stations/search?tag=jazz&limit=30&order=clickcount&reverse=true&hidebroken=true",
+                    endpointUrl = "https://all.api.radio-browser.info/json/stations/search?tag=jazz&limit=30&order=clickcount&reverse=true&hidebroken=true&lastcheckok=1",
                     sourceVersion = "内置公开源",
                     isBuiltIn = true
                 ),
@@ -205,11 +209,13 @@ class NetworkRepository(
             domain = domain.trim(),
             username = username.trim()
         )
-        val entries = when (protocol) {
-            NetworkProtocol.WEBDAV -> webDavClient.listDirectory(tempServer, plainPassword, "")
-            NetworkProtocol.SMB -> smbClient.listDirectory(tempServer, plainPassword, "")
+        val count = when (protocol) {
+            NetworkProtocol.WEBDAV -> webDavClient.listDirectory(tempServer, plainPassword, "").size
+            NetworkProtocol.SMB -> smbClient.listDirectory(tempServer, plainPassword, "").size
+            NetworkProtocol.SUBSONIC -> subsonicClient.testConnection(tempServer, plainPassword)
+            NetworkProtocol.JELLYFIN -> jellyfinClient.testConnection(tempServer, plainPassword)
         }
-        entries.size
+        count
     }
 
     suspend fun browseDirectory(
@@ -220,24 +226,36 @@ class NetworkRepository(
         return when (server.protocol) {
             NetworkProtocol.WEBDAV -> webDavClient.listDirectory(server, password, relativePath)
             NetworkProtocol.SMB -> smbClient.listDirectory(server, password, relativePath)
+            NetworkProtocol.SUBSONIC -> subsonicClient.listDirectory(server, password, relativePath)
+            NetworkProtocol.JELLYFIN -> jellyfinClient.listDirectory(server, password, relativePath)
         }
     }
 
     fun toPlayableMediaEntity(server: NetworkServerEntity, entry: RemoteEntry): MediaItemEntity {
         val type = entry.mediaType ?: MediaType.AUDIO
         val streamUri = RemoteStreamUri.build(server.id, server.protocol, entry.relativePath)
-        val cleanTitle = entry.name.substringBeforeLast('.').ifBlank { entry.name }
-        val protoLabel = if (server.protocol == NetworkProtocol.WEBDAV) "WebDAV" else "SMB"
+        val cleanTitle = if (server.protocol == NetworkProtocol.WEBDAV || server.protocol == NetworkProtocol.SMB) {
+            entry.name.substringBeforeLast('.').ifBlank { entry.name }
+        } else {
+            entry.name
+        }
+        val protoLabel = when (server.protocol) {
+            NetworkProtocol.WEBDAV -> "WebDAV"
+            NetworkProtocol.SMB -> "SMB"
+            NetworkProtocol.SUBSONIC -> "Navidrome / Subsonic"
+            NetworkProtocol.JELLYFIN -> "Jellyfin"
+        }
         return MediaItemEntity(
             uri = streamUri,
             mediaType = type,
             title = cleanTitle,
-            artist = "$protoLabel · ${server.name}",
-            album = entry.relativePath.substringBeforeLast('/', server.name),
+            artist = entry.artist?.takeIf { it.isNotBlank() } ?: "$protoLabel · ${server.name}",
+            album = entry.album?.takeIf { it.isNotBlank() } ?: entry.relativePath.substringBeforeLast('/', server.name),
             folderName = server.name,
             folderTreeUri = null,
-            durationMs = 0L,
-            sizeBytes = entry.sizeBytes
+            durationMs = entry.durationMs,
+            sizeBytes = entry.sizeBytes,
+            thumbnailPath = entry.coverUrl
         )
     }
 }
