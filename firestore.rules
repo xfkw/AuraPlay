@@ -42,7 +42,7 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.sourceType is string &&
-        data.sourceType in ['JSON_API', 'M3U_PLAYLIST', 'DIRECT_STREAM', 'LX_MANIFEST', 'MOEKOE_PLUGIN'] &&
+        data.sourceType in ['JSON_API', 'M3U_PLAYLIST', 'DIRECT_STREAM', 'LX_MANIFEST', 'MUSICFREE_PLUGIN', 'MOEKOE_PLUGIN'] &&
         data.endpointUrl is string && data.endpointUrl.size() >= 8 && data.endpointUrl.size() <= 1024 &&
         (!('playUrlTemplate' in data) || (data.playUrlTemplate is string && data.playUrlTemplate.size() <= 1024)) &&
         (!('lyricUrlTemplate' in data) || (data.lyricUrlTemplate is string && data.lyricUrlTemplate.size() <= 1024)) &&

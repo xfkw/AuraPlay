@@ -111,6 +111,7 @@ data class NetworkServerEntity(
 enum class ThirdPartySourceType(val label: String) {
     JSON_API("JSON 音源接口"),
     LX_MANIFEST("LX 声明式协议"),
+    MUSICFREE_PLUGIN("MusicFree 声明式协议"),
     MOEKOE_PLUGIN("MoeKoe 清单插件"),
     M3U_PLAYLIST("M3U / M3U8 歌单"),
     DIRECT_STREAM("在线电台 / 直链")
@@ -137,7 +138,7 @@ data class InstalledPluginEntity(
     val name: String,
     val version: String,
     val minVersion: String = "",
-    val protocolType: String, // "LX_MANIFEST" or "MOEKOE_MANIFEST"
+    val protocolType: String, // "LX_MANIFEST", "MUSICFREE_MANIFEST", or "MOEKOE_MANIFEST"
     val description: String = "",
     val manifestUrl: String = "",
     val registeredSourceCount: Int = 0,

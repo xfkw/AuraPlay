@@ -233,15 +233,15 @@ fun NetworkScreen(
                     Text(
                         text = when (activeSegment) {
                             0 -> "音源与在线电台"
-                            1 -> "LX / MoeKoe 插件协议"
+                            1 -> "LX / MusicFree / MoeKoe 协议"
                             else -> stringResource(R.string.network_title)
                         },
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
                         text = when (activeSegment) {
-                            0 -> "内置免费公开电台源，支持自定义 JSON / M3U / LX 接口"
-                            1 -> "支持声明式 LX JSON 与 MoeKoe manifest.json / .zip 插件清单"
+                            0 -> "内置公开电台源，支持 JSON / M3U / LX / MusicFree 接口"
+                            1 -> "支持声明式 LX、MusicFree (plugins.json) 与 MoeKoe 清单"
                             else -> stringResource(R.string.network_subtitle)
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -337,7 +337,7 @@ fun NetworkScreen(
                                     style = MaterialTheme.typography.titleLarge
                                 )
                                 Text(
-                                    text = "支持内置公开电台、自定义 JSON 曲库接口（{query}）、M3U 歌单与 LX / MoeKoe 声明式协议。",
+                                    text = "支持内置公开电台、自定义 JSON 曲库接口（{query}）、M3U 歌单与 LX / MusicFree / MoeKoe 声明式协议。",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -393,7 +393,7 @@ fun NetworkScreen(
                                 Text("导入声明式插件清单", style = MaterialTheme.typography.titleMedium)
                             }
                             Text(
-                                text = "支持导入 MoeKoe manifest.json / .zip 插件包及 LX 声明式 JSON 音源清单（通过安全声明式端点注册音源，不执行远程 JS 或桌面二进制脚本）。",
+                                text = "支持导入 LX 声明式 JSON 清单、MusicFree 声明式插件/plugins.json 订阅，以及 MoeKoe manifest.json / .zip 包（采用安全声明式端点在线播放，不执行远端 .js 脚本或侵权破解源）。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -401,7 +401,7 @@ fun NetworkScreen(
                                 value = pluginUrlInput,
                                 onValueChange = { pluginUrlInput = it },
                                 singleLine = true,
-                                label = { Text("清单链接（https://.../manifest.json）") },
+                                label = { Text("清单/订阅链接（https://.../plugins.json 或 manifest.json）") },
                                 leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -463,7 +463,7 @@ fun NetworkScreen(
                             ) {
                                 Text("尚未安装自定义清单插件", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "支持的 JSON 清单字段示例：\n• MoeKoe: plugin_id, name, version, audio_sources[{name, searchUrl, playUrlTemplate, lyricUrlTemplate}]\n• LX 声明式: name, version, sources[{name, searchUrl, urlTemplate, lyricUrlTemplate}]",
+                                    text = "支持的声明式 JSON 清单字段示例：\n• LX 声明式: name, version, sources[{name, searchUrl, playUrl, lyricUrl}]\n• MusicFree 声明式: platform, version, searchUrl, mediaSourceUrl, lyricUrl（或 plugins.json 订阅数组）\n• MoeKoe: plugin_id, name, version, audio_sources[{name, searchUrl, playUrlTemplate, lyricUrlTemplate}]",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -703,6 +703,7 @@ private fun CustomSourceCard(
         ThirdPartySourceType.M3U_PLAYLIST -> LuminousCyan
         ThirdPartySourceType.DIRECT_STREAM -> CinemaAmber
         ThirdPartySourceType.LX_MANIFEST -> CinemaViolet
+        ThirdPartySourceType.MUSICFREE_PLUGIN -> CinemaAmber
         ThirdPartySourceType.MOEKOE_PLUGIN -> LuminousCyan
     }
     val icon = when (source.sourceType) {
@@ -710,6 +711,7 @@ private fun CustomSourceCard(
         ThirdPartySourceType.M3U_PLAYLIST -> Icons.Rounded.MusicNote
         ThirdPartySourceType.DIRECT_STREAM -> Icons.Rounded.Radio
         ThirdPartySourceType.LX_MANIFEST -> Icons.Rounded.Extension
+        ThirdPartySourceType.MUSICFREE_PLUGIN -> Icons.Rounded.Extension
         ThirdPartySourceType.MOEKOE_PLUGIN -> Icons.Rounded.Extension
     }
 
@@ -1081,6 +1083,7 @@ private fun ThirdPartySourceEditorSheet(
                             ThirdPartySourceType.M3U_PLAYLIST -> "M3U / M3U8 歌单链接"
                             ThirdPartySourceType.DIRECT_STREAM -> "音频流 / 电台直链（https://…）"
                             ThirdPartySourceType.LX_MANIFEST -> "LX 搜索/列表接口（支持 {query}）"
+                            ThirdPartySourceType.MUSICFREE_PLUGIN -> "MusicFree 搜索接口（支持 {query} / {page}）"
                             ThirdPartySourceType.MOEKOE_PLUGIN -> "MoeKoe 音源接口（支持 {query}）"
                         }
                     )
@@ -1090,7 +1093,10 @@ private fun ThirdPartySourceEditorSheet(
                     .testTag("third_party_url_input")
             )
 
-            if (sourceType == ThirdPartySourceType.LX_MANIFEST || sourceType == ThirdPartySourceType.MOEKOE_PLUGIN) {
+            if (sourceType == ThirdPartySourceType.LX_MANIFEST ||
+                sourceType == ThirdPartySourceType.MUSICFREE_PLUGIN ||
+                sourceType == ThirdPartySourceType.MOEKOE_PLUGIN
+            ) {
                 OutlinedTextField(
                     value = playUrlTemplate,
                     onValueChange = { playUrlTemplate = it },

@@ -262,7 +262,7 @@ class CloudMediaRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             val safeName = name.trim().ifBlank { "自定义音源" }.take(120)
-            val allowedTypes = setOf("JSON_API", "M3U_PLAYLIST", "DIRECT_STREAM", "LX_MANIFEST", "MOEKOE_PLUGIN")
+            val allowedTypes = setOf("JSON_API", "M3U_PLAYLIST", "DIRECT_STREAM", "LX_MANIFEST", "MUSICFREE_PLUGIN", "MOEKOE_PLUGIN")
             val safeType = if (sourceType in allowedTypes) sourceType else "JSON_API"
             val safeUrl = endpointUrl.trim().take(1024)
             require(safeUrl.length >= 8) { "音源链接长度无效" }
